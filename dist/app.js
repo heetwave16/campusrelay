@@ -104,6 +104,12 @@ function suggestedSlot(b){
  let n=new Date(),from=Math.max(540,Math.ceil((n.getHours()*60+n.getMinutes())/15)*15)
  return slots(b.timeline,day,45,from)[0]||slots(b.timeline,shift(day,1),45)[0]
 }
+function orbitPrint(){
+ return `<svg class="orbits" aria-hidden="true" viewBox="0 0 160 160" fill="none" stroke="currentColor" stroke-width="1.3">
+     ${Array.from({length:18},(_,i)=>`<ellipse cx="80" cy="80" rx="31" ry="76" transform="rotate(${10*i} 80 80)"/>`).join('')}
+     <circle cx="80" cy="80" r="19" fill="var(--accent)" stroke="none"/>
+   </svg>`
+}
 function focus(b,pick=suggestedSlot(b)){
  if(!pick)return ''
  let task=b.ranked.find(e=>e.category==='Academic'&&e.date>=pick.date&&(!e.start||e.date!==pick.date||e.start>=pick.end))
@@ -113,10 +119,7 @@ function focus(b,pick=suggestedSlot(b)){
    <small>${relative(pick.date)} · 45 min</small>
    ${task?`<p>Prepare for ${esc(task.title)}</p>`:''}
    <button class="jump" data-do="focus" data-id="${esc([pick.date,pick.start,pick.end,task?.id||''].join('|'))}">Review block ${icon(13)}</button>
-   <svg class="orbits" aria-hidden="true" viewBox="0 0 160 160" fill="none" stroke="currentColor" stroke-width="1.3">
-     ${Array.from({length:18},(_,i)=>`<ellipse cx="80" cy="80" rx="31" ry="76" transform="rotate(${10*i} 80 80)"/>`).join('')}
-     <circle cx="80" cy="80" r="19" fill="var(--accent)" stroke="none"/>
-   </svg></section>`
+   ${orbitPrint()}</section>`
 }
 function inbox(){
  let list=visible().filter(e=>(filter==='All'&&!e.done||filter==='Completed'&&e.done||filter==='Recent'&&e.added&&Date.now()-e.added<259200000||filter===e.category&&!e.done)&&q.toLowerCase().split(/\s+/).every(t=>[e.title,e.source,e.detail,...e.tags].join(' ').toLowerCase().includes(t)))
@@ -370,8 +373,8 @@ document.addEventListener('click',async event=>{
   $('pulse').scrollTop=0
   break
  }
- case 'openPlan':date=id;page=2;render();window.scrollTo(0,0);break
- case 'page': page=+id;render();window.scrollTo(0,0);break
+ case 'openPlan':date=id;page=2;render();openWorkspace();break
+ case 'page': page=+id;render();openWorkspace();break
  case 'answer':{const b=brief();$('answer').innerHTML=id==='Conflicts'?conflictsHTML(b)||'<p>No overlaps among upcoming timed commitments.</p>':id==='Free time'?focus(b)||'<p>No 45-minute window today or tomorrow before 20:00.</p>':rows(b.ranked.filter(e=>id==='Next deadlines'?e.category==='Academic'&&e.date>=day:e.category==='Opportunity').sort((a,b)=>id==='Next deadlines'?(a.date+a.start).localeCompare(b.date+b.start):0).slice(0,5),'No matching items.');break}
  case 'course':subject=id;render();break
  case 'tagNotice':edit({tags:[id]});break
@@ -406,7 +409,7 @@ document.addEventListener('click',async event=>{
  }
  case 'export':{let list=visible().filter(x=>store.plan.includes(x.id)&&!x.done);if(!list.length)return toast('Add a dated item first');download('CampusRelay.ics',calendarText(list),'text/calendar');break}
  case 'backup':if(!visible().length)return toast('Your inbox is empty. Add or import a notice first.');download('CampusRelay-notices.json',JSON.stringify(store.entries.filter(e=>e.id.startsWith('local-')),null,2),'application/json');break
- case 'search':page=1;filter='All';q='';render();window.scrollTo(0,0);$('query').focus?.();break
+ case 'search':page=1;filter='All';q='';render();openWorkspace();$('query').focus?.({preventScroll:true});break
  case 'category':edit({category:id});break
  case 'schedule':edit({category:'Schedule',date:id,source:'Personal planner',planned:true});break
  case 'file':$('file').click();break
@@ -446,10 +449,40 @@ document.addEventListener('click',async event=>{
 document.addEventListener('keydown',ev=>{
  if((ev.metaKey||ev.ctrlKey)&&ev.key.toLowerCase()==='k'&&!modal.open&&!ev.target.closest?.('#agent-app,dialog:not(#navDrawer)')){
  if($('navDrawer').open)$('navDrawer').close()
- ev.preventDefault();page=1;filter='All';q='';render();window.scrollTo(0,0);$('query').focus()
+ ev.preventDefault();page=1;filter='All';q='';render();openWorkspace();$('query').focus({preventScroll:true})
  }
 })
 document.addEventListener('campuschange',render)
+// The tour and app use the same document scroller. Never remount the workspace on entry.
+function openWorkspace(instant=false){
+ const workspace=$('workspace')
+ workspace.focus?.({preventScroll:true})
+ workspace.scrollIntoView?.({block:'start',behavior:instant||motionPreference?.matches?'instant':'smooth'})
+}
+function setupTour(){
+ const intro=$('intro')
+ if(!intro?.querySelector)return
+ intro.querySelector('.airmail').innerHTML=flightPrint()
+ intro.querySelector('.studyPrint').innerHTML=orbitPrint()
+ for(const el of intro.querySelectorAll('[data-print-icon]'))el.innerHTML=icon(+el.dataset.printIcon)
+ for(const link of document.querySelectorAll('a[href="#workspace"]')){
+  link.addEventListener('click',event=>{
+   if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return
+   event.preventDefault()
+   openWorkspace()
+  })
+ }
+ if(!('IntersectionObserver' in window))return
+ const observer=new IntersectionObserver(entries=>{
+  for(const {target,isIntersecting} of entries){
+   target.classList.toggle('onStage',isIntersecting)
+   target.querySelector('.flight,.orbits')?.classList.toggle('inView',isIntersecting)
+  }
+ },{threshold:0.08})
+ intro.querySelectorAll('.opening,.chapter').forEach(section=>observer.observe(section))
+ intro.classList.add('observed')
+}
+setupTour()
 if(typeof location!=='undefined'&&location.search){
  const params=new URLSearchParams(location.search)
  const name=params.get('connected')||params.get('authError')
@@ -460,4 +493,4 @@ if(typeof location!=='undefined'&&location.search){
  }
 }
 render()
-
+if(page===6)openWorkspace(true)
