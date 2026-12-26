@@ -33,7 +33,7 @@ if(window.matchMedia){
  })
 }
 function toast(msg){clearTimeout(toastTimer);$('toast').textContent=msg;$('toast').hidden=false;toastTimer=setTimeout(()=>$('toast').hidden=true,3800)}
-function show(title,html){$('modal-title').textContent=title;$('inside').innerHTML=html;if(!modal.open)modal.showModal();modal.scrollTop=0}
+function show(title,html){$('modal-title').textContent=title;$('inside').innerHTML=html;if(!modal.open)modal.showModal();else reveal($('inside'),6,0);modal.scrollTop=0}
 function change(){store.version++;persist()}
 function row(e,agenda=false){
  const saved=store.plan.includes(e.id),local=e.id.startsWith('local-')
@@ -43,7 +43,7 @@ const rows=(arr,empty='Nothing here yet.',agenda=false)=>arr.map(e=>row(e,agenda
 const panel=(title,body,action='')=>'<section class="panel"><div class="between"><h2>'+esc(title)+'</h2>'+action+'</div>'+body+'</section>'
 const brief=()=>personalBrief(visible(),store.plan,day,prefs.interests)
 function conflictsHTML(b){return b.clashes.map(p=>'<section class="alert"><b>'+relative(p.date)+' · '+(minutes(p.overlapEnd)-minutes(p.overlapStart))+' min overlap</b><p>'+esc(p.firstTitle)+' and '+esc(p.secondTitle)+' overlap from '+p.overlapStart+' to '+p.overlapEnd+'.</p>'+btn('resolve','Review options',p.first+'|'+p.second,'jump')+'</section>').join('')}
-function planner(b){
+function planner(){
  const days=Array.from({length:7},(_,i)=>shift(date,-((new Date(date+'T12:00').getDay()+6)%7)+i))
  const list=visible().filter(e=>store.plan.includes(e.id)&&e.date===date&&!e.done).sort((a,b)=>a.start.localeCompare(b.start))
  const controls=`<div class="weekNav">${btn('today','Today')}<button class="iconbtn" data-do="week" data-id="-7" aria-label="Previous week">${icon(8)}</button><button class="iconbtn" data-do="week" data-id="7" aria-label="Next week">${icon(9)}</button></div>`
@@ -51,9 +51,64 @@ function planner(b){
  const agenda=list.length?rows(list,'',true):`<div class="free">${icon(10)}No plans for ${date===day?'today':dateText(date)}</div>`
  return panel(dateText(date,{month:'long',year:'numeric'}),`<div class="days">${week}</div>${agenda}<div class="foot schedule"><button class="soft" data-do="schedule" data-id="${date}">${icon(11)} Schedule an item</button>${store.plan.length?btn('export','Export calendar'):''}</div>`,controls)
 }
+// Only the calendar changes on date navigation. Keep the rail, feed and search DOM in place.
+function selectDate(next,trigger){
+ const previous=date
+ date=next
+ const calendar=trigger.closest('.panel')
+ if(!calendar?.querySelector)return render()
+ const sameWeek=!!calendar.querySelector(`[data-do="day"][data-id="${date}"]`)
+ const restore=trigger===document.activeElement
+ calendar.outerHTML=planner()
+ const strip=document.querySelector('#screen .days')
+ const panel=strip.parentElement
+ if(restore){
+  const {do:action,id}=trigger.dataset
+  panel.querySelector(`[data-do="${action}"][data-id="${id}"]`)?.focus({preventScroll:true})
+ }
+ if(date===previous)return
+ const offset=date>previous?18:-18
+ if(sameWeek) reveal(strip.querySelector('.active'),0,0,0.85)
+ else reveal(strip,offset,0)
+ reveal(panel.querySelector('.free,.timeline'),0,5)
+}
+
+const motionPreference=window.matchMedia?.('(prefers-reduced-motion: reduce)')
+function reveal(el,x=0,y=10,scale=1,delay=0){
+ if(!el?.animate||motionPreference?.matches)return
+ el.animate([
+  {opacity:0,transform:`translate(${x}px,${y}px) scale(${scale})`},
+  {opacity:1,transform:'translate(0,0) scale(1)'}
+ ],{duration:320,delay,easing:'cubic-bezier(.16,1,.3,1)',fill:'backwards'})
+}
+// Run ambient motion only where the art is visible. Rebind when render replaces the screen.
+const artObserver=typeof IntersectionObserver==='undefined'?null:new IntersectionObserver(entries=>{
+ for(const entry of entries)entry.target.classList.toggle('inView',entry.isIntersecting)
+})
+let lastPage
+function animateView(){
+ const screen=$('screen')
+ artObserver?.disconnect()
+ if(artObserver)screen.querySelectorAll('.flight,.orbits').forEach(el=>artObserver.observe(el))
+ if(page!==lastPage){
+  lastPage=page
+  if(!screen.querySelector||motionPreference?.matches)return
+  const parts=page===0?['.masthead','.cover','.deck','#pulse']:['.lead',':scope > .panel, :scope > .columns']
+  parts.forEach((selector,i)=>reveal(screen.querySelector(selector),0,12,1,i*48))
+  reveal(document.querySelector('#nav .active svg'),0,0,.78)
+ }else if(page===1||page===7){
+  reveal(screen.querySelector?.(page===1?'#listing':':scope > .panel:nth-of-type(2)'),0,5)
+ }
+}
 function suggestedSlot(b){
  let n=new Date(),from=Math.max(540,Math.ceil((n.getHours()*60+n.getMinutes())/15)*15)
  return slots(b.timeline,day,45,from)[0]||slots(b.timeline,shift(day,1),45)[0]
+}
+function orbitPrint(){
+ return `<svg class="orbits" aria-hidden="true" viewBox="0 0 160 160" fill="none" stroke="currentColor" stroke-width="1.3">
+     ${Array.from({length:18},(_,i)=>`<ellipse cx="80" cy="80" rx="31" ry="76" style="--angle:${10*i}deg" transform="rotate(${10*i} 80 80)"/>`).join('')}
+     <circle cx="80" cy="80" r="19" fill="var(--accent)" stroke="none"/>
+   </svg>`
 }
 function focus(b,pick=suggestedSlot(b)){
  if(!pick)return ''
@@ -64,10 +119,7 @@ function focus(b,pick=suggestedSlot(b)){
    <small>${relative(pick.date)} · 45 min</small>
    ${task?`<p>Prepare for ${esc(task.title)}</p>`:''}
    <button class="jump" data-do="focus" data-id="${esc([pick.date,pick.start,pick.end,task?.id||''].join('|'))}">Review block ${icon(13)}</button>
-   <svg class="orbits" aria-hidden="true" viewBox="0 0 160 160" fill="none" stroke="currentColor" stroke-width="1.3">
-     ${Array.from({length:18},(_,i)=>`<ellipse cx="80" cy="80" rx="31" ry="76" transform="rotate(${10*i} 80 80)"/>`).join('')}
-     <circle cx="80" cy="80" r="19" fill="var(--accent)" stroke="none"/>
-   </svg></section>`
+   ${orbitPrint()}</section>`
 }
 function inbox(){
  let list=visible().filter(e=>(filter==='All'&&!e.done||filter==='Completed'&&e.done||filter==='Recent'&&e.added&&Date.now()-e.added<259200000||filter===e.category&&!e.done)&&q.toLowerCase().split(/\s+/).every(t=>[e.title,e.source,e.detail,...e.tags].join(' ').toLowerCase().includes(t)))
@@ -75,25 +127,54 @@ function inbox(){
  return rows(list,'No matches. Try another filter or import a notice.')
 }
 import {peerURL} from './peer-config.js'
-const iconPaths=[
- 'M3 3h7v10H3zM14 3h7v6h-7zM3 17h7v4H3zM14 13h7v8h-7z',
- 'M2 13 6 4h12l4 9v7H2zM2 13h6l1.5 3h5l1.5-3h6',
- 'M3 5h18v16H3zM7 3v4m10-4v4M3 10h18M7 14h1m3 0h1m3 0h1M7 17h1m3 0h1',
- 'M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0ZM16 8l-2.5 5.5L8 16l2.5-5.5Z',
- 'M5 3h14v18l-7-5-7 5z',
- 'M12 3Q11 11 3 12q8 1 9 9 1-8 9-9-8-1-9-9ZM19 2v5m-2.5-2.5h5M5 17v4m-2-2h4',
- 'M8 11 5 14a4 4 0 0 0 5 6l4-4m2-3 3-3a4 4 0 0 0-5-6l-4 4M8 16l8-8',
- 'M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15',
- 'M15 6l-6 6 6 6','M9 6l6 6-6 6',
- 'M2 18h20M6 21h12M6 15a6 6 0 0 1 12 0M12 3v3M4 7l2 2m14-2-2 2M1 14h2m18 0h2',
- 'M5 12h14M12 5v14','M9 2h6m-3 3v-3m6 5 2-2M12 9v5m8-1a8 8 0 1 1-16 0 8 8 0 1 1 16 0',
- 'M4 12h16m-6-6 6 6-6 6', 'M5 19 19 5M6 5h13v13'
+// Each glyph has an ink contour and, where useful, a second accent stroke.
+const glyphs=[
+ ['M4 4.5A1.5 1.5 0 0 1 5.5 3h11A1.5 1.5 0 0 1 18 4.5V19a2 2 0 0 0 2 2H6a2 2 0 0 1-2-2ZM18 8h3.5v11.5A1.5 1.5 0 0 1 20 21M7.5 13h7m-7 3.5H12','M7.5 7h7v2.5h-7z'],
+ ['M2.5 13.5 5 5.7A2 2 0 0 1 7 4.3h10a2 2 0 0 1 2 1.4l2.5 7.8v5a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2zM3 13.5h5l1.8 3h4.4l1.8-3h5','M8.5 8.5h7'],
+ ['M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2ZM7.5 3v4m9-4v4M3 10h18','m9 15.2 2 2 4.2-4.3'],
+ ['M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0Z','m16.5 7.5-2.8 6.2-6.2 2.8 2.8-6.2Z'],
+ ['M3 7.5h6l2-3h7q2 0 2 2V10M3 7.5v11A1.5 1.5 0 0 0 4.5 20h13.7q1.5 0 1.8-1.6l1.6-8.1H7L5.2 20','M10 14h6'],
+ ['M7 8h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3ZM12 8V5M2 13v3m20-3v3','M9 13v2m6-2v2M13.5 3.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0Z'],
+ ['M7 8V4m10 4V4M5 8h14v3a7 7 0 0 1-14 0ZM12 18v3','M9 12h6'],
+ ['M2 8.8 12 4l10 4.8-10 4.8ZM5.5 10.6v5.6q6.5 5.3 13 0v-5.6','M22 9v7m0 2v1'],
+ ['M15 6l-6 6 6 6'],['M9 6l6 6-6 6'],
+ ['M2 17h20M6 20.5h12M6 14a6 6 0 0 1 12 0','M12 2.5v2.2M4 6l1.6 1.6M20 6l-1.6 1.6M1.5 13H3m18 0h1.5'],
+ ['M5 12h14M12 5v14'],['M9.5 2.5h5M12 3v2.5m6 2 1.7-1.7M20 13.5a8 8 0 1 1-16 0 8 8 0 1 1 16 0Z','M12 9v4.5l2.7 1.7'],
+ ['M4 12h16m-6-6 6 6-6 6'],['M5 19 19 5M6 5h13v13'],
+ ['M4 5h16q1 0 1 1v12q0 1-1 1H4q-1 0-1-1V6q0-1 1-1Z','m3.5 6 8.5 7 8.5-7'],
+ ['M5 5h14q2 0 2 2v9q0 2-2 2h-8l-5 3v-3H5q-2 0-2-2V7q0-2 2-2Z','M8 10h8m-8 4h5'],
+ ['M7 9v6m10-6v1q0 2-5 2t-5 3M10 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM10 18a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z','M20 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z']
 ]
-function icon(i){return '<svg aria-hidden="true" width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+iconPaths[i]+'"/></svg>'}
+function icon(i){
+ const [line,accent]=glyphs[i]
+ return `<svg class="glyph" aria-hidden="true" width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="${line}"/>${accent?`<path class="detailStroke" d="${accent}"/>`:''}</svg>`
+}
+// The folded note rests at the end of its route between short passes.
+const loopPath='M6 157C69 163 159 91 119 76C78 61 94 157 176 101Q201 84 237 51'
+function flightPrint(tour=false){
+ return `<svg class="flight" viewBox="0 0 300 180" aria-hidden="true" fill="none">
+   ${tour?`<defs><mask id="inkTrail" maskUnits="userSpaceOnUse" x="0" y="0" width="300" height="180">
+     <path class="pen" d="${loopPath}" stroke="white" stroke-width="6" pathLength="100" stroke-dasharray="100 100"/>
+   </mask></defs>`:''}
+   <path class="route" ${tour?'mask="url(#inkTrail)"':''} d="${loopPath}" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="4 6"/>
+   <g class="pilot" transform="translate(262 32) rotate(-12)">
+     <g class="note">
+       <path d="M-31 -6 33 -19 1 23 -7 6Z" fill="#ff643b" stroke="#b3280c" stroke-linejoin="round"/>
+       <path d="M-7 6 -16 20 -15 2 33 -19Z" fill="#fffdf7" stroke="#b3280c" stroke-linejoin="round"/>
+       <path d="M-7 6 -16 20 -3 14Z" fill="#922106"/>
+       <path d="M-7 6 33 -19 1 23Z" fill="var(--accent)"/>
+     </g>
+   </g>
+ </svg>`
+}
 function startPanel(title,b,pick,empty){
  const count=b.timeline.filter(e=>e.date===day).length
  const status=count?`${count} ${count===1?'plan':'plans'} today`:'No plans today'
- const hour=new Date().getHours()
+ const now=new Date()
+ const hour=now.getHours()
+ const next=b.timeline.find(e=>e.date!==day||!e.end||minutes(e.end)>hour*60+now.getMinutes())
+ const notice=next||b.ranked.find(e=>!store.plan.includes(e.id))
+ const when=notice?.date?[relative(notice.date),notice.start&&`${notice.start}–${notice.end}`].filter(Boolean).join(' · '):''
  const edition=hour<12?'Morning':hour<17?'Afternoon':'Evening'
  return `<header class="masthead">
    <div>
@@ -101,16 +182,21 @@ function startPanel(title,b,pick,empty){
      <h1>${title}</h1>
    </div>
    <div class="summary">
-     <a href="#pulse">${icon(2)}${status}</a>
+     <a href="#pulse" data-do="jumpToday">${icon(2)}${status}</a>
      ${pick?`<a href="#study">${icon(12)}Study block ${pick.date===day?'':'tomorrow '}${pick.start}–${pick.end}</a>`:''}
    </div>
  </header>
- <section class="cover">
+ <section class="cover${notice?' featured':''}">
+   ${flightPrint()}
    <div class="coverCopy">
-     <div class="kicker">${empty?'Getting started':edition+' edition'}</div>
-     <h2>Campus updates,<br>all in one place.</h2>
-     <p>${empty?'Import or paste a notice to start building your daily brief.':'Upcoming work ranked by urgency, conflicts and interests.'}</p>
-     <div class="foot"><button class="solid" data-do="page" data-id="6">Explore sources ${icon(13)}</button>${btn('import','Paste a notice','','line')}</div>
+     <div class="kicker">${next?'On your plan':notice?'From your inbox':empty?'Getting started':edition+' edition'}</div>
+     ${notice?`<h2>${esc(notice.title)}</h2>
+       <p>${esc([when,notice.source].filter(Boolean).join(' · '))}</p>
+       <div class="foot">${btn('detail','View details',notice.id,'solid')}
+         ${next?btn('openPlan','See in my plan',notice.date):btn('page','Open inbox',1)}</div>`:
+       `<h2>Campus updates,<br><em>one clear plan.</em></h2>
+       <p>Bring notices and deadlines into your inbox, then choose what goes on your schedule.</p>
+       <div class="foot"><button class="solid" data-do="page" data-id="6">Explore sources ${icon(13)}</button>${btn('import','Paste a notice','','line')}</div>`}
    </div>
  </section>`
 }
@@ -143,7 +229,7 @@ function sourceGrid(waiting=false){
  return providers.map(([id,description])=>{
  const state=providerState.find(x=>x.id===id)
  const action=waiting?'<small>Checking…</small>':state?.configured?btn('sync',syncing===id?'Fetching…':'Fetch',id,'soft'):state?.oauth?'<a class="line" href="/auth/'+id+'">Connect</a>':btn('setup','Setup',id)
- return '<article class="source"><div class="between"><span class="badgeIcon">'+icon(id.includes('Calendar')?2:id==='Slack'?5:id==='Classroom'?7:id==='Drive'?4:1)+'</span>'+action+'</div><h3>'+esc(state?.label||providerNames[id])+'</h3><small>'+description+'</small><p class="connection '+(state?.configured?'ready':'')+'">'+(waiting?'Checking setup':state?.configured?'Configured':state?.oauth?'Sign-in required':'Setup required')+'</p>'+(state?.configured&&id==='Slack'?'<input id="slackChannel" autocomplete="off" placeholder="Channel ID" maxlength="32" aria-label="Slack channel ID">':'')+(state?.configured&&state.oauth?btn('disconnect','Disconnect',id,'jump'):'')+'</article>'
+ return '<article class="source"><div class="between"><span class="badgeIcon">'+icon(id.includes('Calendar')?2:id==='Slack'?16:id==='Classroom'?7:id==='Drive'?4:id==='GitHub'?17:15)+'</span>'+action+'</div><h3>'+esc(state?.label||providerNames[id])+'</h3><small>'+description+'</small><p class="connection '+(state?.configured?'ready':'')+'">'+(waiting?'Checking setup':state?.configured?'Configured':state?.oauth?'Sign-in required':'Setup required')+'</p>'+(state?.configured&&id==='Slack'?'<input id="slackChannel" autocomplete="off" placeholder="Channel ID" maxlength="32" aria-label="Slack channel ID">':'')+(state?.configured&&state.oauth?btn('disconnect','Disconnect',id,'jump'):'')+'</article>'
  }).join('')
 }
 async function checkSources(){
@@ -184,7 +270,10 @@ function render(){
  $('where').textContent=pages[page]
  const title=['Your daily brief','Campus inbox','Plan your week','Opportunities','Learning resources','Agent workspace','Connected sources','Your courses'][page]
  const subtitle=['', 'Search notices, review imports or reopen completed work.', 'Only timed items are checked for overlaps. Times follow this device.', 'Your saved opportunities ranked by interest. Check eligibility at the source.', 'Collect course readings, references and useful links.', 'Run a local check or ask your connected model below.', 'Read-only imports. Every new item starts private.', 'Group classes, assignments and resources by course name or tag.'][page]
- let body=page===0?'':`<div class="lead"><div class="between"><h1>${title}</h1><time datetime="${day}">${icon(2)}${dateText(day,{weekday:'long',day:'numeric',month:'long'})}</time></div>${subtitle?`<p>${subtitle}</p>`:''}</div>`
+ let body=page===0?'':`<header class="lead">
+   <div class="edition"><time datetime="${day}">${dateText(day,{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</time></div>
+   <h1>${title}</h1>${subtitle?`<p>${subtitle}</p>`:''}${flightPrint()}
+ </header>`
  if(page===0){
  const recent=list.filter(e=>e.added&&Date.now()-e.added<259200000&&!e.done).sort((a,b)=>b.added-a.added)
  const matches=b.ranked.filter(e=>e.category==='Opportunity').slice(0,2)
@@ -199,13 +288,13 @@ function render(){
        ${matches.length?panel('For your interests',rows(matches),btn('settings','Edit','','jump')):''}
      </section>
      <aside id="pulse" aria-label="Daily schedule" tabindex="-1">
-       ${planner(b)}
+       ${planner()}
        ${pick?`<div id="study" tabindex="-1">${focus(b,pick)}</div>`:''}
      </aside>
    </div>`
  }
  if(page===1)body+=panel('All sources','<input class="field" id="query" type="search" aria-label="Search inbox" placeholder="Search notices, topics or sources" value="'+esc(q)+'"><div class="tabs">'+['All','Recent',...CATEGORIES,'Completed'].map(x=>btn('filter',x,x,x===filter?'active':'')).join('')+'</div><div id="listing">'+inbox()+'</div>')
- if(page===2)body+='<div class="columns"><div>'+conflictsHTML(b)+planner(b)+focus(b)+'</div><div>'+panel('Coming up',b.timeline.length?rows(b.timeline):emptyState(2,'No upcoming commitments','Use Add to plan on a dated notice or schedule a new one.',btn('schedule','Schedule an item',date,'soft')))+'</div></div>'
+ if(page===2)body+='<div class="columns"><div>'+conflictsHTML(b)+planner()+focus(b)+'</div><div>'+panel('Coming up',b.timeline.length?rows(b.timeline):emptyState(2,'No upcoming commitments','Use Add to plan on a dated notice or schedule a new one.',btn('schedule','Schedule an item',date,'soft')))+'</div></div>'
  if(page===3||page===4){
  const category=page===3?'Opportunity':'Resource',items=b.ranked.filter(e=>e.category===category)
  let board=''
@@ -223,6 +312,7 @@ function render(){
  if(page===6)body+=sourcesPage()
  $('assistant').hidden=page!==5
  $('screen').innerHTML=body
+ animateView()
  if(page===6)checkSources()
  if(page===7)$('courseAdd').onsubmit=ev=>{ev.preventDefault();let name=new FormData(ev.target).get('course').trim();if(!name)return;subject=name;prefs.courses=[...new Set([...(prefs.courses||[]),name])];change()}
  if(page===1)$('query').oninput=e=>{q=e.target.value;$('listing').innerHTML=inbox()}
@@ -281,14 +371,21 @@ document.addEventListener('click',async event=>{
  if(target.closest?.('#agent-app'))return
  const {do:action,id}=target.dataset,e=get(id)
  switch(action){
- case 'page': page=+id;render();window.scrollTo(0,0);break
+ case 'jumpToday':{
+  const today=$('pulse').querySelector('[data-do="today"]')
+  if(today&&date!==day)selectDate(day,today)
+  $('pulse').scrollTop=0
+  break
+ }
+ case 'openPlan':date=id;page=2;render();openWorkspace();break
+ case 'page': page=+id;render();openWorkspace();break
  case 'answer':{const b=brief();$('answer').innerHTML=id==='Conflicts'?conflictsHTML(b)||'<p>No overlaps among upcoming timed commitments.</p>':id==='Free time'?focus(b)||'<p>No 45-minute window today or tomorrow before 20:00.</p>':rows(b.ranked.filter(e=>id==='Next deadlines'?e.category==='Academic'&&e.date>=day:e.category==='Opportunity').sort((a,b)=>id==='Next deadlines'?(a.date+a.start).localeCompare(b.date+b.start):0).slice(0,5),'No matching items.');break}
  case 'course':subject=id;render();break
  case 'tagNotice':edit({tags:[id]});break
  case 'untrack':prefs.courses=prefs.courses.filter(c=>c!==id);subject='';change();break
- case 'day':date=id;render();break
- case 'week':date=shift(date,+id);render();break
- case 'today':date=day;render();break
+ case 'day':selectDate(id,target);break
+ case 'week':selectDate(shift(date,+id),target);break
+ case 'today':selectDate(day,target);break
  case 'filter':filter=id;render();break
  case 'done':e.done=!e.done;change();toast(e.done?'Completed · Reopen in Inbox › Completed':'Reopened');break
  case 'toggle':if(store.plan.includes(id))store.remove(id);else store.save(id,store.version);modal.close();persist();toast(brief().clashes.length?'Plan updated · Check schedule overlaps':'Plan updated');break
@@ -316,7 +413,7 @@ document.addEventListener('click',async event=>{
  }
  case 'export':{let list=visible().filter(x=>store.plan.includes(x.id)&&!x.done);if(!list.length)return toast('Add a dated item first');download('CampusRelay.ics',calendarText(list),'text/calendar');break}
  case 'backup':if(!visible().length)return toast('Your inbox is empty. Add or import a notice first.');download('CampusRelay-notices.json',JSON.stringify(store.entries.filter(e=>e.id.startsWith('local-')),null,2),'application/json');break
- case 'search':page=1;filter='All';q='';render();window.scrollTo(0,0);$('query').focus?.();break
+ case 'search':page=1;filter='All';q='';render();openWorkspace();$('query').focus?.({preventScroll:true});break
  case 'category':edit({category:id});break
  case 'schedule':edit({category:'Schedule',date:id,source:'Personal planner',planned:true});break
  case 'file':$('file').click();break
@@ -356,10 +453,160 @@ document.addEventListener('click',async event=>{
 document.addEventListener('keydown',ev=>{
  if((ev.metaKey||ev.ctrlKey)&&ev.key.toLowerCase()==='k'&&!modal.open&&!ev.target.closest?.('#agent-app,dialog:not(#navDrawer)')){
  if($('navDrawer').open)$('navDrawer').close()
- ev.preventDefault();page=1;filter='All';q='';render();window.scrollTo(0,0);$('query').focus()
+ ev.preventDefault();page=1;filter='All';q='';render();openWorkspace();$('query').focus({preventScroll:true})
  }
 })
 document.addEventListener('campuschange',render)
+// The tour and app use the same document scroller. Never remount the workspace on entry.
+function openWorkspace(instant=false){
+ const workspace=$('workspace')
+ workspace.focus?.({preventScroll:true})
+ workspace.scrollIntoView?.({block:'start',behavior:instant||motionPreference?.matches?'instant':'smooth'})
+}
+// Sample the printed path once; scrolling only updates the plane's transform.
+function prepareFlight(svg){
+ const path=svg.querySelector('.route'),plane=svg.querySelector('.pilot')
+ const length=path.getTotalLength()
+ const frames=Array.from({length:161},(_,i)=>{
+  const t=i/160,d=length*t,p=path.getPointAtLength(d),q=path.getPointAtLength(d+1)
+  const angle=i===160?-12:Math.atan2(q.y-p.y,q.x-p.x)*180/Math.PI+24
+  return `translate(${p.x+25}px,${p.y-19}px) rotate(${angle}deg) scale(${Math.min(1,.55+Math.abs(t-.48)*2)})`
+ })
+ return progress=>plane.style.transform=frames[Math.round(progress*160)]
+}
+function setupTour(){
+ const intro=$('intro')
+ if(!intro?.querySelector)return
+ const find=selector=>intro.querySelector(selector)
+ find('.airmail').innerHTML=flightPrint()
+ find('.studyPrint').innerHTML=orbitPrint()
+ for(const el of intro.querySelectorAll('[data-print-icon]'))el.innerHTML=icon(+el.dataset.printIcon)
+ for(const link of document.querySelectorAll('a[href="#workspace"]')){
+  link.addEventListener('click',event=>{
+   if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return
+   event.preventDefault()
+   openWorkspace()
+  })
+ }
+ const story=find('.story'),stage=find('.stage')
+ if(!story?.getBoundingClientRect)return
+ const chapters=[...story.querySelectorAll('.chapter')], links=[...intro.querySelectorAll('.introBar nav a')]
+ const stops=chapters.map((chapter,i)=>{
+  const marker=document.createElement('div')
+  marker.className='storyStop'
+  marker.style.top=`${[.15,.445,.91][i]*220}svh`
+  story.prepend(marker)
+  return marker
+ })
+ const narratives=chapters.map(section=>section.querySelector('.narrative'))
+ const cards=[...story.querySelectorAll('.postcard')],message=find('.message'),ticket=find('.timeSlip')
+ const grid=find('.printDay'),seminar=find('.period + .period strong'),warning=find('.warning'),resolved=find('.resolved')
+ const originalPeriod=seminar.parentElement
+ const orbit=find('.studyPrint'),paper=find('.mailArt'),night=find('.night')
+ const skyline=find('.skyline'),birds=find('.swifts'),sun=find('.sun'),airmail=find('.airmail')
+ const fly=prepareFlight(find('.airmail svg'))
+ const compact=window.matchMedia('(max-width:767px), (max-height:540px)')
+ const clamp=n=>Math.max(0,Math.min(1,n))
+ function ramp(n,a,b){const t=clamp((n-a)/(b-a));return t*t*(3-2*t)}
+ let pinned=false,frame=0,tiltX=0,tiltY=0,lastAct=-1
+ function schedule(){if(!frame)frame=requestAnimationFrame(draw)}
+ function configure(){
+  pinned=!compact.matches&&!motionPreference.matches
+  intro.classList.toggle('pinned',pinned)
+  chapters.forEach((section,i)=>{
+   const name=links[i].hash.slice(1)
+   const anchor=pinned?stops[i]:section
+   const other=pinned?section:stops[i]
+   other.removeAttribute('id');anchor.id=name
+   narratives[i].inert=false
+  })
+  // The same notice becomes the calendar event and then the study ticket.
+  const seminarHost=pinned?paper:originalPeriod
+  const ticketHost=pinned?cards[0]:find('.studyArt')
+  seminarHost.append(seminar)
+  ticketHost.append(ticket)
+  for(const el of [...cards,...narratives,message,ticket,grid,seminar,warning,resolved,orbit,night,paper,skyline,sun,birds,airmail])el.removeAttribute('style')
+  lastAct=-1
+  draw()
+ }
+ function draw(){
+  frame=0
+  const rect=story.getBoundingClientRect(),vh=window.innerHeight
+  if(rect.bottom<=0&&lastAct===-1)return
+  const y=window.scrollY,hero=clamp(y/Math.max(1,rect.top+y))
+  const p=clamp(-rect.top/Math.max(1,rect.height-stage.offsetHeight))
+  let act=-1,fraction=0
+  if(pinned){
+   if(rect.top<vh*.48&&rect.bottom>0){
+    act=p<.30?0:p<.72?1:2
+    fraction=clamp((p-[0,.30,.72][act])/[.30,.42,.28][act])
+   }
+  }else{
+   chapters.forEach((section,i)=>{
+    const box=section.getBoundingClientRect()
+    if(box.top<=vh*.5&&box.bottom>vh*.5){act=i;fraction=clamp((vh*.5-box.top)/box.height)}
+   })
+  }
+  if(lastAct!==act){
+   links.forEach((link,i)=>i===act?link.setAttribute('aria-current','location'):link.removeAttribute('aria-current'))
+   lastAct=act
+  }
+  if(act>=0)links[act].style.setProperty('--read',.12+.88*fraction)
+  intro.classList.toggle('darkNav',act===2)
+  if(motionPreference.matches){fly(1);return}
+  if(rect.top>=-vh){
+   fly(ramp(hero,0,.54))
+   skyline.style.transform=`translateY(${hero*10}%)`
+   sun.style.transform=`translateY(${7-hero*14}%)`
+   birds.style.transform=`translate(${hero*4}%,${-hero*6}%)`
+   airmail.style.transform=`translate(${hero*7}vw,${hero*29}vh)`
+   airmail.style.opacity=1-ramp(hero,.58,.85)
+  }
+  if(!pinned){
+   const bounds=grid.getBoundingClientRect()
+   const move=ramp((vh-bounds.top)/vh,.51,.8)
+   seminar.style.transform=`translateY(${move*54}%)`
+   warning.style.opacity=1-move
+   resolved.style.opacity=move
+   return
+  }
+  // 0–30%: gather, 30–72%: place and resolve, 72–100%: focus.
+  const gather=ramp(-rect.top/vh,-.68,.13), plan=ramp(p,.20,.40), resolve=ramp(p,.48,.61), study=ramp(p,.645,.81)
+  const visibility=[1-ramp(p,.23,.32),ramp(p,.28,.37)*(1-ramp(p,.65,.74)),ramp(p,.70,.80)]
+  narratives.forEach((text,i)=>{
+   if(text.inert!==(visibility[i]<.3))text.inert=visibility[i]<.3
+   text.style.opacity=visibility[i]
+   text.style.transform=`translateY(${(1-visibility[i])*(i===0||i===1&&p>.5?-35:35)}px)`
+  })
+  night.style.opacity=ramp(p,.66,.78)
+  orbit.style.opacity=study
+  orbit.style.transform=`rotate(${(p-.8)*370}deg) scale(${.52+.48*study})`
+  grid.style.opacity=seminar.style.opacity=plan*(1-study)
+  grid.style.transform=`translateY(${(1-plan)*16}%) scale(${.88+.12*plan-.12*study})`
+  seminar.style.transform=`translateY(${resolve*54}%) rotate(${(1-resolve)*4}deg)`
+  warning.style.opacity=1-resolve;resolved.style.opacity=resolve
+  grid.classList.toggle('conflict',p>.38&&p<.54)
+  const loose=1-gather
+  cards[1].style.transform=`translate(${6+loose*31-plan*23}%,${-71-loose*72+plan*46}%) rotate(${5+loose*24-plan*5}deg) scale(${1-plan*.38})`
+  cards[2].style.transform=`translate(${-3-loose*31+plan*21}%,${70+loose*55-plan*46}%) rotate(${3-loose*26-plan*3}deg) scale(${1-plan*.38})`
+  cards[1].style.opacity=cards[2].style.opacity=1-ramp(plan,.1,.78)
+  const event=plan*(1-study)
+  cards[0].style.transform=`perspective(1000px) translate(${event*11-study*16-loose*25}%,${loose*22-event*40+study*30}%) rotate(${loose*15-3*(1-plan)-study*5}deg) rotateX(${tiltX*study}deg) rotateY(${tiltY*study}deg) scale(${1-event*.22})`
+  message.style.opacity=1-ramp(study,0,.45)
+  ticket.style.opacity=ramp(study,.45,1)
+ }
+ story.addEventListener('pointermove',event=>{
+  if(!pinned||lastAct!==2||event.pointerType!=='mouse')return
+  tiltX=8*(.5-event.clientY/innerHeight);tiltY=12*(event.clientX/innerWidth-.65);schedule()
+ })
+ story.addEventListener('pointerleave',()=>{tiltX=tiltY=0;schedule()})
+ window.addEventListener('scroll',schedule,{passive:true})
+ window.addEventListener('resize',schedule)
+ compact.addEventListener('change',configure)
+ motionPreference.addEventListener('change',configure)
+ configure()
+}
+setupTour()
 if(typeof location!=='undefined'&&location.search){
  const params=new URLSearchParams(location.search)
  const name=params.get('connected')||params.get('authError')
@@ -370,4 +617,4 @@ if(typeof location!=='undefined'&&location.search){
  }
 }
 render()
-
+if(page===6)openWorkspace(true)
