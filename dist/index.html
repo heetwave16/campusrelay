@@ -120,6 +120,18 @@
   </header>
   <div class="wrap">
     <p id="storage" role="alert" hidden>Browser storage unavailable. Changes will only last until this page closes.</p>
+    <section id="telemetry" aria-label="Live activity">
+      <details>
+        <summary>
+          <span data-lane="workspace">Workspace Network · 5 Agents</span>
+          <span data-lane="opportunity">Opportunity Network · 2 Agents</span>
+          <output aria-live="polite"></output>
+        </summary>
+        <ol aria-label="Recent operations, newest first"></ol>
+        <p>Local checks run on this device. Agent activity appears only when a network runs.</p>
+      </details>
+      <button class="line" data-do="relayInfo">Simulate Live Campus Stream</button>
+    </section>
     <div id="screen" tabindex="-1"></div>
     <section class="assistant" id="assistant" hidden>
       <div class="kicker">Agent network</div>

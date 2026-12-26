@@ -44,3 +44,21 @@ Run `npm test` and `sh rebuild.sh`. The test suite includes synthetic inputs exc
 The project-level .codex/config.toml declares the shadcn MCP server. Loading it requires a trusted project and npm access. It is development tooling. The shipped interface uses custom CSS and JavaScript.
 
 Apache-2.0. Cognizant AI Lab reference runtime, templates and builder licenses are included under dist/runtime and tools.
+
+## Live workspace: architecture and operation
+
+Use **Simulate Live Campus Stream → Start local relay** in the workspace. Four dated, private records arrive in sequence. The first reserves the current 45-minute suggestion (or tomorrow morning if unavailable); the second overlaps by 30 minutes. Review the conflict and remove a commitment to recalculate. The assignment groups under DES 204 and the workshop is ranked against local interests. **Manage local relay** removes all local relay records, including edited ones. Replaying on the same day skips existing channel IDs. These are synthetic inputs, not a live GitHub search or a model invocation. They participate in exports and never opt into agent sharing by default.
+
+| System | Entry points and data path |
+| --- | --- |
+| Notice extraction | `dist/app.js` → `extract` / file handler → `dist/core.js` `extractNotice`, `parseCalendar` → editor or `review` / `accept` → `prepareImport`, `validateEntry`, `cleanEntry`, `CampusStore.add`. Pasted text and ordinary file imports remain review-first. |
+| Priorities and courses | `dist/board.js` `store`, `prefs`, `day`, `visible()` → `personalBrief(...).ranked`, `courseList` in `dist/core.js`. Preferences and entries use the existing `campusrelay-v3` browser key. |
+| Planner | `CampusStore.save` / `remove` → `personalBrief` → `timeline` and `conflicts` → `planner`, `conflictsHTML`. `calendarText` exports the active plan. No server-side copy of personal schedules. |
+| Study suggestions | `suggestedSlot` in `dist/app.js` calls `slots` on the active timeline today from the next quarter hour (09:00 earliest), then tomorrow; `focus` opens the block editor. |
+| Reactive boundary | `persist()` publishes `campuschange`; `refreshWorkspace` recomputes priorities, overlaps and the suggestion together. `dist/live.js` publishes bounded activity metadata; `dist/telemetry.js` subscribes. Storage revision checks and the stale-tab warning remain intact. No polling or push server. |
+| Workspace network | `127.0.0.1:8787/agent-manifest.json` → `campus_relay.network.json`: `campus_coordinator`, `academic_agent`, `schedule_agent`, `opportunity_agent`, `resource_agent`. `dist/site-actions.js`: `search_campus`, `read_plan`, `save_to_plan` → `shared`, `readPlan`, versioned `savePlan`. Only explicit shared records; save requires approval. |
+| Opportunity network | `127.0.0.1:8788/agent-manifest.json` → `opportunity_board.network.json`: `opportunity_guide`, `directory_search`. Peer `site-actions.js` → `peer-data.js` `search_board` / `searchBoard` → `GET https://api.github.com/search/issues`. The partner link `/opportunity_board` is a network reference. No automatic import of chat results. |
+| Agent telemetry | `dist/site.js` subscribes to `boot()` → `TraceBus` `event` → `agent` and `remote_call` start/end spans. The strip tracks calls initiated in this workspace, not unrelated sessions on the independent board. Prompts, tool payloads and provider responses are not copied into the feed. |
+| Connectors | `server.mjs#createHandler` → `auth.mjs#createAPI`: `GET /sync/status`, `GET /sync/Gmail`, `GET /sync/Slack`, `GET /sync/Calendar`, `POST /sync/disconnect/:id`. `GET /auth/:id` and `GET /auth/callback/:id` for OAuth-enabled providers. `connectors.mjs#sync` reads Gmail `/gmail/v1/users/me/messages` and message metadata, Slack `/api/conversations.history`, Google Calendar `/calendar/v3/calendars/primary/events`. Slack takes a token and channel, not a built-in OAuth callback. |
+
+**Configured** indicates credentials, **Live** a successful fetch this session, and **Local Relay Active** local inputs, not continuous account sync. Provider records still require review and acceptance. The activity log is in memory and resets on reload.
