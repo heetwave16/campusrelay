@@ -30,7 +30,7 @@
     <a class="enter" href="#workspace">Jump to workspace <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v16m-7-7 7 7 7-7"/></svg></a>
   </header>
   <section class="opening" aria-labelledby="opening-title">
-    <div class="skyline"><img src="quad.webp" width="1280" height="1024" alt="" fetchpriority="high"></div>
+    <div class="skyline"><img class="engraving" src="quad.webp" width="1280" height="1024" alt="" fetchpriority="high"><div class="horizon"><div class="sun"></div></div><img class="swifts" src="swifts.webp" width="1280" height="1024" alt=""></div>
     <div class="airmail" aria-hidden="true"></div>
     <div class="openingText">
       <div class="overline"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0v24M0 12h24M3.5 3.5l17 17m0-17-17 17"/></svg>The student workspace</div>
@@ -41,6 +41,8 @@
     <a href="#collect" class="explore"><span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v16m-7-7 7 7 7-7"/></svg></span>Scroll to explore</a>
   </section>
   <div class="story">
+    <div class="stage">
+    <div class="night" aria-hidden="true"></div>
     <section class="chapter" id="collect">
       <div class="narrative">
         <div class="overline">01 / Inbox</div>
@@ -49,16 +51,16 @@
         <a class="nextStep" href="#organize">Plan your week <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v16m-7-7 7 7 7-7"/></svg></a>
       </div>
       <div class="specimen mailArt" aria-hidden="true">
-        <div class="postcard"><div class="sampleLabel"><span data-print-icon="15"></span> Course notice</div><strong>Design studio critique</strong><span>Thursday · 10:00 – 11:30</span></div>
+        <div class="postcard"><div class="message"><div class="sampleLabel"><span data-print-icon="15"></span> Course notice</div><strong>Design studio critique</strong><span>Thursday · 10:00 – 11:30</span></div></div>
         <div class="postcard"><div class="sampleLabel"><span data-print-icon="7"></span> Reading list</div><strong>History of typography</strong><span>Chapter 4 · The printed page</span></div>
         <div class="postcard"><div class="sampleLabel"><span data-print-icon="2"></span> Calendar</div><strong>Architecture lecture</strong><span>Friday · 14:00 – 15:00</span></div>
       </div>
     </section>
-    <section class="chapter" id="organize">
+    <section class="chapter scheduleScene" id="organize">
       <div class="narrative">
         <div class="overline">02 / Planner</div>
         <h2>See where<br><em>it all fits.</em></h2>
-        <p>Add a notice to your plan. See your commitments side by side and catch overlapping classes before they start.</p>
+        <p>See when commitments overlap. Move a study session or choose which class to keep on your plan.</p>
         <a class="nextStep" href="#concentrate">Find time to study <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v16m-7-7 7 7 7-7"/></svg></a>
       </div>
       <div class="specimen planArt" aria-hidden="true">
@@ -67,11 +69,11 @@
           <div class="period">10:00 <strong>Design studio critique</strong></div>
           <div class="period">11:00 <strong>Seminar</strong></div>
           <div class="period">12:00</div>
-          <div class="sampleLabel">30 min overlap</div>
+          <div class="outcome"><span class="warning">30 min overlap</span><span class="resolved">Conflict resolved</span></div>
         </div>
       </div>
     </section>
-    <section class="chapter" id="concentrate">
+    <section class="chapter focusScene" id="concentrate">
       <div class="narrative">
         <div class="overline">03 / Study blocks</div>
         <h2>Make room<br><em>for focus.</em></h2>
@@ -83,6 +85,7 @@
         <div class="timeSlip"><div class="sampleLabel"><span data-print-icon="12"></span> Suggested study block</div><strong>13:30 – 14:15</strong><span>45 min · Studio prep</span></div>
       </div>
     </section>
+    </div>
   </div>
 </div>
 <div id="workspace" tabindex="-1">

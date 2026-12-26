@@ -463,36 +463,23 @@ function openWorkspace(instant=false){
  workspace.focus?.({preventScroll:true})
  workspace.scrollIntoView?.({block:'start',behavior:instant||motionPreference?.matches?'instant':'smooth'})
 }
-// Sample the actual Bézier once. The animation engine handles every subsequent frame.
+// Sample the printed path once; scrolling only updates the plane's transform.
 function prepareFlight(svg){
- const route=svg?.querySelector?.('.route')
- if(!route?.getTotalLength||!route.animate)return
- const length=route.getTotalLength(),frames=[]
- let angle=0
- for(let i=0;i<=100;i++){
-  const d=length*i/100
-  const p=route.getPointAtLength(d),q=route.getPointAtLength(d+1)
-  const heading=i===100?-12:Math.atan2(q.y-p.y,q.x-p.x)*180/Math.PI+24
-  // Follow the tangent through the loop without flipping at ±180 degrees.
-  angle+=((heading-angle+900)%360)-180
-  const size=Math.min(1,.25+i/13,.55+Math.abs(i-48)/32)
-  frames.push({transform:`translate(${p.x+i*.25}px,${p.y-i*.19}px) rotate(${angle}deg) scale(${size})`,opacity:Math.min(1,i/6)})
- }
- const pilot=svg.querySelector('.pilot'),pen=svg.querySelector('.pen')
- const timing={duration:2250,delay:450,fill:'backwards',easing:'cubic-bezier(.28,.05,.22,1)'}
- let animations=[]
- return active=>{
-  animations.forEach(animation=>animation.cancel())
-  animations=[]
-  if(!active||motionPreference?.matches)return
-  animations=[pilot.animate(frames,timing),pen.animate([{strokeDashoffset:'100'},{strokeDashoffset:'0'}],timing)]
- }
+ const path=svg.querySelector('.route'),plane=svg.querySelector('.pilot')
+ const length=path.getTotalLength()
+ const frames=Array.from({length:161},(_,i)=>{
+  const t=i/160,d=length*t,p=path.getPointAtLength(d),q=path.getPointAtLength(d+1)
+  const angle=i===160?-12:Math.atan2(q.y-p.y,q.x-p.x)*180/Math.PI+24
+  return `translate(${p.x+25}px,${p.y-19}px) rotate(${angle}deg) scale(${Math.min(1,.55+Math.abs(t-.48)*2)})`
+ })
+ return progress=>plane.style.transform=frames[Math.round(progress*160)]
 }
 function setupTour(){
  const intro=$('intro')
  if(!intro?.querySelector)return
- intro.querySelector('.airmail').innerHTML=flightPrint(true)
- intro.querySelector('.studyPrint').innerHTML=orbitPrint()
+ const find=selector=>intro.querySelector(selector)
+ find('.airmail').innerHTML=flightPrint()
+ find('.studyPrint').innerHTML=orbitPrint()
  for(const el of intro.querySelectorAll('[data-print-icon]'))el.innerHTML=icon(+el.dataset.printIcon)
  for(const link of document.querySelectorAll('a[href="#workspace"]')){
   link.addEventListener('click',event=>{
@@ -501,26 +488,123 @@ function setupTour(){
    openWorkspace()
   })
  }
- if(!('IntersectionObserver' in window))return
- const fly=prepareFlight(intro.querySelector('.airmail svg'))
- motionPreference?.addEventListener('change',()=>fly?.(false))
- const observer=new IntersectionObserver(entries=>{
-  for(const {target,isIntersecting} of entries){
-   if(target.classList.contains('opening'))fly?.(isIntersecting)
-   target.classList.toggle('onStage',isIntersecting)
-   if(!target.classList.contains('chapter'))target.querySelector('.flight,.orbits')?.classList.toggle('inView',isIntersecting)
+ const story=find('.story'),stage=find('.stage')
+ if(!story?.getBoundingClientRect)return
+ const chapters=[...story.querySelectorAll('.chapter')], links=[...intro.querySelectorAll('.introBar nav a')]
+ const stops=chapters.map((chapter,i)=>{
+  const marker=document.createElement('div')
+  marker.className='storyStop'
+  marker.style.top=`${[.15,.445,.91][i]*220}svh`
+  story.prepend(marker)
+  return marker
+ })
+ const narratives=chapters.map(section=>section.querySelector('.narrative'))
+ const cards=[...story.querySelectorAll('.postcard')],message=find('.message'),ticket=find('.timeSlip')
+ const grid=find('.printDay'),seminar=find('.period + .period strong'),warning=find('.warning'),resolved=find('.resolved')
+ const originalPeriod=seminar.parentElement
+ const orbit=find('.studyPrint'),paper=find('.mailArt'),night=find('.night')
+ const skyline=find('.skyline'),birds=find('.swifts'),sun=find('.sun'),airmail=find('.airmail')
+ const fly=prepareFlight(find('.airmail svg'))
+ const compact=window.matchMedia('(max-width:767px), (max-height:540px)')
+ const clamp=n=>Math.max(0,Math.min(1,n))
+ function ramp(n,a,b){const t=clamp((n-a)/(b-a));return t*t*(3-2*t)}
+ let pinned=false,frame=0,tiltX=0,tiltY=0,lastAct=-1
+ function schedule(){if(!frame)frame=requestAnimationFrame(draw)}
+ function configure(){
+  pinned=!compact.matches&&!motionPreference.matches
+  intro.classList.toggle('pinned',pinned)
+  chapters.forEach((section,i)=>{
+   const name=links[i].hash.slice(1)
+   const anchor=pinned?stops[i]:section
+   const other=pinned?section:stops[i]
+   other.removeAttribute('id');anchor.id=name
+   narratives[i].inert=false
+  })
+  // The same notice becomes the calendar event and then the study ticket.
+  const seminarHost=pinned?paper:originalPeriod
+  const ticketHost=pinned?cards[0]:find('.studyArt')
+  seminarHost.append(seminar)
+  ticketHost.append(ticket)
+  for(const el of [...cards,...narratives,message,ticket,grid,seminar,warning,resolved,orbit,night,paper,skyline,sun,birds,airmail])el.removeAttribute('style')
+  lastAct=-1
+  draw()
+ }
+ function draw(){
+  frame=0
+  const rect=story.getBoundingClientRect(),vh=window.innerHeight
+  if(rect.bottom<=0&&lastAct===-1)return
+  const y=window.scrollY,hero=clamp(y/Math.max(1,rect.top+y))
+  const p=clamp(-rect.top/Math.max(1,rect.height-stage.offsetHeight))
+  let act=-1,fraction=0
+  if(pinned){
+   if(rect.top<vh*.48&&rect.bottom>0){
+    act=p<.30?0:p<.72?1:2
+    fraction=clamp((p-[0,.30,.72][act])/[.30,.42,.28][act])
+   }
+  }else{
+   chapters.forEach((section,i)=>{
+    const box=section.getBoundingClientRect()
+    if(box.top<=vh*.5&&box.bottom>vh*.5){act=i;fraction=clamp((vh*.5-box.top)/box.height)}
+   })
   }
- },{threshold:0.08})
- intro.querySelectorAll('.opening,.chapter,.specimen').forEach(section=>observer.observe(section))
- intro.classList.add('observed')
- const tracker=new IntersectionObserver(entries=>{
-  for(const {target,isIntersecting} of entries){
-   const link=intro.querySelector(`.introBar a[href="#${target.id}"]`)
-   if(isIntersecting)link.setAttribute('aria-current','location')
-   else link.removeAttribute('aria-current')
+  if(lastAct!==act){
+   links.forEach((link,i)=>i===act?link.setAttribute('aria-current','location'):link.removeAttribute('aria-current'))
+   lastAct=act
   }
- },{rootMargin:'-45% 0px -54% 0px'})
- intro.querySelectorAll('.chapter').forEach(section=>tracker.observe(section))
+  if(act>=0)links[act].style.setProperty('--read',.12+.88*fraction)
+  intro.classList.toggle('darkNav',act===2)
+  if(motionPreference.matches){fly(1);return}
+  if(rect.top>=-vh){
+   fly(ramp(hero,0,.54))
+   skyline.style.transform=`translateY(${hero*10}%)`
+   sun.style.transform=`translateY(${7-hero*14}%)`
+   birds.style.transform=`translate(${hero*4}%,${-hero*6}%)`
+   airmail.style.transform=`translate(${hero*7}vw,${hero*29}vh)`
+   airmail.style.opacity=1-ramp(hero,.58,.85)
+  }
+  if(!pinned){
+   const bounds=grid.getBoundingClientRect()
+   const move=ramp((vh-bounds.top)/vh,.51,.8)
+   seminar.style.transform=`translateY(${move*54}%)`
+   warning.style.opacity=1-move
+   resolved.style.opacity=move
+   return
+  }
+  // 0–30%: gather, 30–72%: place and resolve, 72–100%: focus.
+  const gather=ramp(-rect.top/vh,-.68,.13), plan=ramp(p,.20,.40), resolve=ramp(p,.48,.61), study=ramp(p,.645,.81)
+  const visibility=[1-ramp(p,.23,.32),ramp(p,.28,.37)*(1-ramp(p,.65,.74)),ramp(p,.70,.80)]
+  narratives.forEach((text,i)=>{
+   if(text.inert!==(visibility[i]<.3))text.inert=visibility[i]<.3
+   text.style.opacity=visibility[i]
+   text.style.transform=`translateY(${(1-visibility[i])*(i===0||i===1&&p>.5?-35:35)}px)`
+  })
+  night.style.opacity=ramp(p,.66,.78)
+  orbit.style.opacity=study
+  orbit.style.transform=`rotate(${(p-.8)*370}deg) scale(${.52+.48*study})`
+  grid.style.opacity=seminar.style.opacity=plan*(1-study)
+  grid.style.transform=`translateY(${(1-plan)*16}%) scale(${.88+.12*plan-.12*study})`
+  seminar.style.transform=`translateY(${resolve*54}%) rotate(${(1-resolve)*4}deg)`
+  warning.style.opacity=1-resolve;resolved.style.opacity=resolve
+  grid.classList.toggle('conflict',p>.38&&p<.54)
+  const loose=1-gather
+  cards[1].style.transform=`translate(${6+loose*31-plan*23}%,${-71-loose*72+plan*46}%) rotate(${5+loose*24-plan*5}deg) scale(${1-plan*.38})`
+  cards[2].style.transform=`translate(${-3-loose*31+plan*21}%,${70+loose*55-plan*46}%) rotate(${3-loose*26-plan*3}deg) scale(${1-plan*.38})`
+  cards[1].style.opacity=cards[2].style.opacity=1-ramp(plan,.1,.78)
+  const event=plan*(1-study)
+  cards[0].style.transform=`perspective(1000px) translate(${event*11-study*16-loose*25}%,${loose*22-event*40+study*30}%) rotate(${loose*15-3*(1-plan)-study*5}deg) rotateX(${tiltX*study}deg) rotateY(${tiltY*study}deg) scale(${1-event*.22})`
+  message.style.opacity=1-ramp(study,0,.45)
+  ticket.style.opacity=ramp(study,.45,1)
+ }
+ story.addEventListener('pointermove',event=>{
+  if(!pinned||lastAct!==2||event.pointerType!=='mouse')return
+  tiltX=8*(.5-event.clientY/innerHeight);tiltY=12*(event.clientX/innerWidth-.65);schedule()
+ })
+ story.addEventListener('pointerleave',()=>{tiltX=tiltY=0;schedule()})
+ window.addEventListener('scroll',schedule,{passive:true})
+ window.addEventListener('resize',schedule)
+ compact.addEventListener('change',configure)
+ motionPreference.addEventListener('change',configure)
+ configure()
 }
 setupTour()
 if(typeof location!=='undefined'&&location.search){
