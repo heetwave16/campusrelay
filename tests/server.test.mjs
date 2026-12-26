@@ -69,6 +69,7 @@ test('sensitive routes are private and credentials cannot be loaded as files',as
  assert.equal(r.status,200);assert.equal(r.headers['cache-control'],'no-store')
  assert.equal(r.headers['access-control-allow-origin'],undefined)
  assert.equal((await serve(8788,'/sync/status')).status,403)
+ assert.equal((await serve(8787,'/',{host:'localhost:8787'})).status,200)
  assert.equal((await serve(8787,'/',{host:'remote.test'})).status,403)
  for(const path of ['/.env','/../auth.mjs','/server.mjs','//example.com/','/../../.codex/config.toml','/%2e%2e/connectors.mjs'])assert.ok([403,404].includes((await serve(8787,path)).status))
 })
