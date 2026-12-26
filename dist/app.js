@@ -28,14 +28,28 @@ function conflictsHTML(b){return b.clashes.map(p=>'<section class="alert"><b>'+r
 function planner(b){
  const days=Array.from({length:7},(_,i)=>shift(date,-((new Date(date+'T12:00').getDay()+6)%7)+i))
  const list=visible().filter(e=>store.plan.includes(e.id)&&e.date===date&&!e.done).sort((a,b)=>a.start.localeCompare(b.start))
- return panel(dateText(date,{month:'long',year:'numeric'}),'<div class="days">'+days.map(d=>'<button data-do="day" data-id="'+d+'" class="'+(date===d?'active':'')+'">'+dateText(d,{weekday:'short'})+'<b>'+Number(d.slice(-2))+'</b></button>').join('')+'</div>'+rows(list,'No commitments for this day.',true)+'<div class="foot">'+btn('today','Today')+btn('schedule','Schedule',date,'soft')+(store.plan.length?btn('export','Export calendar'):'')+'</div>','<div class="weekNav"><button class="iconbtn" data-do="week" data-id="-7" aria-label="Previous week">‹</button><button class="iconbtn" data-do="week" data-id="7" aria-label="Next week">›</button>'+'</div>')
+ const controls=`<div class="weekNav">${btn('today','Today')}<button class="iconbtn" data-do="week" data-id="-7" aria-label="Previous week">${icon(8)}</button><button class="iconbtn" data-do="week" data-id="7" aria-label="Next week">${icon(9)}</button></div>`
+ const week=days.map(d=>`<button data-do="day" data-id="${d}" aria-pressed="${date===d}" aria-label="${dateText(d,{weekday:'long',day:'numeric',month:'long'})}" class="${date===d?'active':''}">${dateText(d,{weekday:'short'})}<b>${Number(d.slice(-2))}</b></button>`).join('')
+ const agenda=list.length?rows(list,'',true):`<div class="free">${icon(10)}No plans for ${date===day?'today':dateText(date)}</div>`
+ return panel(dateText(date,{month:'long',year:'numeric'}),`<div class="days">${week}</div>${agenda}<div class="foot schedule"><button class="soft" data-do="schedule" data-id="${date}">${icon(11)} Schedule an item</button>${store.plan.length?btn('export','Export calendar'):''}</div>`,controls)
 }
 function focus(b){
  let n=new Date(),from=Math.max(540,Math.ceil((n.getHours()*60+n.getMinutes())/15)*15)
  let pick=slots(b.timeline,day,45,from)[0]||slots(b.timeline,shift(day,1),45)[0]
  if(!pick)return ''
  let task=b.ranked.find(e=>e.category==='Academic'&&e.date>=pick.date&&(!e.start||e.date!==pick.date||e.start>=pick.end))
- return '<section class="panel focus"><div class="kicker">Suggested study block · 45 min</div><h2>'+pick.start+' – '+pick.end+'</h2><small>'+relative(pick.date)+' · Check your other commitments</small><p>'+esc(task?'Prepare for '+task.title:'Pick a study topic for this window.')+'</p>'+btn('focus','Review study block',[pick.date,pick.start,pick.end,task?.id||''].join('|'),'soft')+'</section>'
+ return `<section class="panel focus">
+   <div class="studyLabel">${icon(12)} Suggested study block</div>
+   <h2>${pick.start} – ${pick.end}</h2>
+   <small>${relative(pick.date)} · 45 min</small>
+   ${task?`<p>Prepare for ${esc(task.title)}</p>`:''}
+   <button class="jump" data-do="focus" data-id="${esc([pick.date,pick.start,pick.end,task?.id||''].join('|'))}">Review block ${icon(13)}</button>
+   <svg class="books" aria-hidden="true" viewBox="0 0 114 94" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M17 57 65 43l34 14v12L51 85 17 70Q10 64 17 57Z" fill="#d5c8f3"/><path d="M51 85Q46 77 51 73l48-16M16 58l35 15M56 77l37-13"/>
+    <path d="m22 41 42-12 33 12q-5 6 0 13L54 67 22 54Z" fill="#fcfbff"/><path d="M22 41l32 13 43-13M54 54v13M59 58l30-9M34 46v12m5-10v12"/>
+    <path d="M29 26 67 16l26 11v11L55 49 29 38Q24 32 29 26Z" fill="#c3b4ec"/><path d="m29 26 26 11 38-10M55 37q-4 4 0 12M60 41l27-8"/>
+    <path d="M16 9q1 10 9 11-8 1-9 11-1-10-9-11 8-1 9-11ZM98 5v12m-6-6h12M42 6v8m-4-4h8"/>
+   </svg></section>`
 }
 function inbox(){
  let list=visible().filter(e=>(filter==='All'&&!e.done||filter==='Completed'&&e.done||filter==='Recent'&&e.added&&Date.now()-e.added<259200000||filter===e.category&&!e.done)&&q.toLowerCase().split(/\s+/).every(t=>[e.title,e.source,e.detail,...e.tags].join(' ').toLowerCase().includes(t)))
@@ -51,12 +65,28 @@ const iconPaths=[
 'M5 3h14v18l-7-5-7 5z',
 'M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-6 4v-4H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM7 9h10M7 13h6',
 'M6 13h12v2a6 6 0 0 1-12 0zM8 3v5m8-5v5M5 9h14M12 21v2',
-'M12 6C9 4 6 4 2 4v14c4 0 7 0 10 2 3-2 6-2 10-2V4c-4 0-7 0-10 2v14'
+'M12 6C9 4 6 4 2 4v14c4 0 7 0 10 2 3-2 6-2 10-2V4c-4 0-7 0-10 2v14',
+'M15 6l-6 6 6 6','M9 6l6 6-6 6',
+'M2 18h20M6 21h12M6 15a6 6 0 0 1 12 0M12 3v3M4 7l2 2m14-2-2 2M1 14h2m18 0h2',
+'M5 12h14M12 5v14','M9 2h6m-3 3v-3m6 5 2-2M12 9v5m8-1a8 8 0 1 1-16 0 8 8 0 1 1 16 0',
+'M4 12h16m-6-6 6 6-6 6'
 ]
 function icon(i){return '<svg aria-hidden="true" width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="'+iconPaths[i]+'"/></svg>'}
-const campusArt='<svg viewBox="0 0 330 220" class="campusArt" aria-hidden="true"><circle cx="218" cy="91" r="64" fill="#caec95"/><g fill="#16483e" stroke="#8ac3aa" stroke-width="1.4" stroke-linejoin="round"><path d="M20 194h310M44 185h286M84 173V87h225v86zM71 87l30-28h180l38 28zM179 62V32l16-26 16 26v30zM176 32h38M180 51h30"/><circle cx="195" cy="41" r="5"/><path d="M119 102l76-55 76 55zM138 95l57-40 57 40zM125 103h140v8H125zm5 8v61h130v-61M113 173h165v6H113zm-8 6h179v6H105zM172 172v-37a23 23 0 0 1 46 0v37zM195 134v38m-23-38h46M138 111v61h12v-61m90 0v61h12v-61m-93 0v61m72-61v61"/><circle cx="195" cy="78" r="7"/><path d="M98 106h12v20H98zM98 141h12v20H98zm184-35h12v20h-12zm0 35h12v20h-12zM61 172c-43 0 0-74 0-74s43 74 0 74zm0-39v52m255-15c-42 0 0-86 0-86s42 86 0 86zm0-42v57M53 38q7-2 11 4 3-6 10-5M85 21q8-2 12 4 4-6 11-6M15 211h85m28 0h121m15-8h66"/></g></svg>'
 function startPanel(){
- return '<section class="welcome"><div><span class="kicker">Getting started</span><h2>Bring your campus updates together.</h2><p>Choose a source or paste a notice. Review each item before it enters your inbox.</p><div class="foot">'+btn('page','Explore sources','6','solid')+btn('import','Paste a notice','','line')+'</div></div>'+campusArt+'</section>'
+ return `<section class="welcome"><div>
+   <h2>Campus updates,<br>all in one place.</h2>
+   <p>Import or paste a notice to start building your daily brief.</p>
+   <div class="foot"><button class="solid" data-do="page" data-id="6">Explore sources ${icon(13)}</button>${btn('import','Paste a notice','','line')}</div>
+ </div></section>`
+}
+function setupPanel(){
+ const actions=[
+  [7,'Track a course','Organize notices by subject.'],
+  [2,'Import a calendar','Add events from an iCalendar file.'],
+  [5,'Ask agents','Check deadlines and find free time.']
+ ]
+ const links=actions.map(([i,title,detail])=>`<button data-do="${i===2?'file':'page'}" data-id="${i}"><span class="badgeIcon">${icon(i)}</span><span><strong>${title}</strong><small>${detail}</small></span>${icon(9)}</button>`).join('')
+ return panel('Set up your workspace',`<div class="shortcuts">${links}</div><input hidden type="file" id="file" accept=".ics">`)
 }
 function emptyState(i,title,info,action=''){
  return '<div class="emptyState"><span class="badgeIcon">'+icon(i)+'</span><h3>'+esc(title)+'</h3><p>'+esc(info)+'</p>'+action+'</div>'
@@ -119,14 +149,14 @@ function render(){
  $('where').textContent=pages[page]
  const title=['Your daily brief','Campus inbox','Plan your week','Opportunities','Learning resources','Agent workspace','Connected sources','Your courses'][page]
  const subtitle=[list.length?'Upcoming work ranked by urgency, conflicts and interests.':'', 'Search notices, review imports or reopen completed work.', 'Only timed items are checked for overlaps. Times follow this device.', 'Your saved opportunities ranked by interest. Check eligibility at the source.', 'Collect course readings, references and useful links.', 'Run a local check or ask your connected model below.', 'Read-only imports. Every new item starts private.', 'Group classes, assignments and resources by course name or tag.'][page]
- let body='<div class="lead"><div class="kicker">'+esc(dateText(day,{weekday:'long',day:'numeric',month:'long'}))+'</div><h1>'+title+'</h1>'+(subtitle?'<p>'+subtitle+'</p>':'')+'</div>'
+ let body=`<div class="lead"><div class="between"><h1>${title}</h1><time datetime="${day}">${icon(2)}${dateText(day,{weekday:'long',day:'numeric',month:'long'})}</time></div>${subtitle?`<p>${subtitle}</p>`:''}</div>`
  if(page===0){
  const recent=list.filter(e=>e.added&&Date.now()-e.added<259200000&&!e.done).sort((a,b)=>b.added-a.added)
  const matches=b.ranked.filter(e=>e.category==='Opportunity').slice(0,2)
  const priorities=b.ranked.filter(e=>e.date&&e.category!=='Resource').slice(0,4)
- const intro=startPanel()+panel('Set up your workspace','<div class="shortcuts">'+[[7,'Track a course','Group notices under a subject.'],[5,'Ask agents','Review your AI access options.'],[6,'Import a calendar','Bring in your existing schedule.']].map(([i,t,s])=>'<button data-do="page" data-id="'+i+'"><span class="badgeIcon">'+icon(i)+'</span><span><strong>'+t+'</strong><small>'+s+'</small></span><span aria-hidden="true">›</span></button>').join('')+'</div>')
+
  const attention=conflictsHTML(b)+panel('Needs attention',priorities.length?rows(priorities):emptyState(1,'No pending deadlines','Add a dated notice to see it here.'),btn('page','All notices','1','jump'))+panel('Last 72 hours',rows(recent.slice(0,4),'No new notices in the last three days.'),btn('page','Sources','6','jump'))
- body+='<div class="columns"><div>'+(list.length?attention:intro)+'</div><div>'+planner(b)+focus(b)+(matches.length?panel('For your interests',rows(matches),btn('settings','Edit','','jump')):'')+'</div></div>'
+ body+='<div class="columns"><div>'+(list.length?attention:startPanel()+setupPanel())+'</div><div>'+planner(b)+focus(b)+(matches.length?panel('For your interests',rows(matches),btn('settings','Edit','','jump')):'')+'</div></div>'
  }
  if(page===1)body+=panel('All sources','<input class="field" id="query" type="search" aria-label="Search inbox" placeholder="Search notices, topics or sources" value="'+esc(q)+'"><div class="tabs">'+['All','Recent',...CATEGORIES,'Completed'].map(x=>btn('filter',x,x,x===filter?'active':'')).join('')+'</div><div id="listing">'+inbox()+'</div>')
  if(page===2)body+='<div class="columns"><div>'+conflictsHTML(b)+planner(b)+focus(b)+'</div><div>'+panel('Coming up',b.timeline.length?rows(b.timeline):emptyState(2,'No upcoming commitments','Use Add to plan on a dated notice or schedule a new one.',btn('schedule','Schedule an item',date,'soft')))+'</div></div>'
@@ -145,12 +175,12 @@ function render(){
  }
  if(page===5)body+=panel('Quick answers on this device','<p>These checks include private items and run without contacting a model provider.</p><div class="foot">'+['Conflicts','Next deadlines','Free time','Opportunities'].map(x=>btn('answer',x,x,'soft')).join('')+'</div><div id="answer" aria-live="polite"></div>')
  if(page===6)body+=sourcesPage()
- $('assistant').hidden=page!==5&&page!==0
+ $('assistant').hidden=page!==5
  $('screen').innerHTML=body
  if(page===6)checkSources()
  if(page===7)$('courseAdd').onsubmit=ev=>{ev.preventDefault();let name=new FormData(ev.target).get('course').trim();if(!name)return;subject=name;prefs.courses=[...new Set([...(prefs.courses||[]),name])];change()}
  if(page===1)$('query').oninput=e=>{q=e.target.value;$('listing').innerHTML=inbox()}
- if(page===6)$('file').onchange=async e=>{
+ if(page===6||(page===0&&!list.length))$('file').onchange=async e=>{
  const f=e.target.files[0]
  if(!f)return
  e.target.value=''
