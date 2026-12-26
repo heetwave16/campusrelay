@@ -33,9 +33,11 @@ function planner(b){
  const agenda=list.length?rows(list,'',true):`<div class="free">${icon(10)}No plans for ${date===day?'today':dateText(date)}</div>`
  return panel(dateText(date,{month:'long',year:'numeric'}),`<div class="days">${week}</div>${agenda}<div class="foot schedule"><button class="soft" data-do="schedule" data-id="${date}">${icon(11)} Schedule an item</button>${store.plan.length?btn('export','Export calendar'):''}</div>`,controls)
 }
-function focus(b){
+function suggestedSlot(b){
  let n=new Date(),from=Math.max(540,Math.ceil((n.getHours()*60+n.getMinutes())/15)*15)
- let pick=slots(b.timeline,day,45,from)[0]||slots(b.timeline,shift(day,1),45)[0]
+ return slots(b.timeline,day,45,from)[0]||slots(b.timeline,shift(day,1),45)[0]
+}
+function focus(b,pick=suggestedSlot(b)){
  if(!pick)return ''
  let task=b.ranked.find(e=>e.category==='Academic'&&e.date>=pick.date&&(!e.start||e.date!==pick.date||e.start>=pick.end))
  return `<section class="panel focus">
@@ -70,13 +72,25 @@ const iconPaths=[
  'M4 12h16m-6-6 6 6-6 6', 'M5 19 19 5M6 5h13v13'
 ]
 function icon(i){return '<svg aria-hidden="true" width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+iconPaths[i]+'"/></svg>'}
-function startPanel(){
- return `<section class="welcome"><div>
-   <div class="kicker">Getting started</div>
-   <h2>Campus updates,<br>all in one place.</h2>
-   <p>Import or paste a notice to start building your daily brief.</p>
-   <div class="foot"><button class="solid" data-do="page" data-id="6">Explore sources ${icon(13)}</button>${btn('import','Paste a notice','','line')}</div>
- </div></section>`
+function startPanel(title,b,pick,empty){
+ const count=b.timeline.filter(e=>e.date===day).length
+ const status=count?`${count} ${count===1?'plan':'plans'} today`:'No plans today'
+ const hour=new Date().getHours()
+ const edition=hour<12?'Morning':hour<17?'Afternoon':'Evening'
+ return `<section class="cover">
+   <div class="coverCopy">
+     <div class="kicker">${empty?'Getting started':'Daily brief'} · ${edition} edition</div>
+     <h1>${title}</h1>
+     <h2>Campus updates, all in one place.</h2>
+     <p>${empty?'Import or paste a notice to start building your daily brief.':'Upcoming work ranked by urgency, conflicts and interests.'}</p>
+     <div class="summary">
+       <a href="#pulse">${icon(2)}${status}</a>
+       ${pick?`<a href="#study">${icon(12)}Study block ${pick.date===day?'':'tomorrow '}${pick.start}–${pick.end}${icon(13)}</a>`:''}
+     </div>
+     <div class="foot"><button class="solid" data-do="page" data-id="6">Explore sources ${icon(13)}</button>${btn('import','Paste a notice','','line')}</div>
+   </div>
+   <a class="scrollCue" href="#pulse">${icon(13)}Scroll for today’s schedule &amp; workspace</a>
+ </section>`
 }
 function setupPanel(){
  const actions=[
@@ -146,16 +160,30 @@ function render(){
  $('nav').innerHTML=[0,1,2,7,3,4,5,6].map(i=>([0,3,5].includes(i)?'<div class="navGroup">'+({0:'Workspace',3:'Discover',5:'Tools'})[i]+'</div>':'')+'<button data-do="page" data-id="'+i+'" '+(page===i?'class="active" aria-current="page"':'')+'>'+icon(i)+pages[i]+(i===1&&count?'<span class="counter">'+count+'</span>':'')+'</button>').join('')
  $('nav').scrollLeft=navOffset
  $('where').textContent=pages[page]
+ const dateStamp=$('brief-date')
+ dateStamp.hidden=page!==0
+ dateStamp.dateTime=day
+ dateStamp.textContent=dateText(day,{weekday:'long',day:'numeric',month:'long'})
  const title=['Your daily brief','Campus inbox','Plan your week','Opportunities','Learning resources','Agent workspace','Connected sources','Your courses'][page]
- const subtitle=[list.length?'Upcoming work ranked by urgency, conflicts and interests.':'', 'Search notices, review imports or reopen completed work.', 'Only timed items are checked for overlaps. Times follow this device.', 'Your saved opportunities ranked by interest. Check eligibility at the source.', 'Collect course readings, references and useful links.', 'Run a local check or ask your connected model below.', 'Read-only imports. Every new item starts private.', 'Group classes, assignments and resources by course name or tag.'][page]
- let body=`<div class="lead"><div class="between"><h1>${title}</h1><time datetime="${day}">${icon(2)}${dateText(day,{weekday:'long',day:'numeric',month:'long'})}</time></div>${subtitle?`<p>${subtitle}</p>`:''}</div>`
+ const subtitle=['', 'Search notices, review imports or reopen completed work.', 'Only timed items are checked for overlaps. Times follow this device.', 'Your saved opportunities ranked by interest. Check eligibility at the source.', 'Collect course readings, references and useful links.', 'Run a local check or ask your connected model below.', 'Read-only imports. Every new item starts private.', 'Group classes, assignments and resources by course name or tag.'][page]
+ let body=page===0?'':`<div class="lead"><div class="between"><h1>${title}</h1><time datetime="${day}">${icon(2)}${dateText(day,{weekday:'long',day:'numeric',month:'long'})}</time></div>${subtitle?`<p>${subtitle}</p>`:''}</div>`
  if(page===0){
  const recent=list.filter(e=>e.added&&Date.now()-e.added<259200000&&!e.done).sort((a,b)=>b.added-a.added)
  const matches=b.ranked.filter(e=>e.category==='Opportunity').slice(0,2)
  const priorities=b.ranked.filter(e=>e.date&&e.category!=='Resource').slice(0,4)
 
  const attention=conflictsHTML(b)+panel('Needs attention',priorities.length?rows(priorities):emptyState(1,'No pending deadlines','Add a dated notice to see it here.'),btn('page','All notices','1','jump'))+panel('Last 72 hours',rows(recent.slice(0,4),'No new notices in the last three days.'),btn('page','Sources','6','jump'))
- body+='<div class="columns"><div>'+(list.length?attention:startPanel()+setupPanel())+'</div><div>'+planner(b)+focus(b)+(matches.length?panel('For your interests',rows(matches),btn('settings','Edit','','jump')):'')+'</div></div>'
+ const pick=suggestedSlot(b)
+ body=startPanel(title,b,pick,!list.length)+`
+   <section id="pulse" aria-label="Today’s pulse" tabindex="-1">
+     ${planner(b)}
+     ${pick?`<div id="study" tabindex="-1">${focus(b,pick)}</div>`:''}
+   </section>
+   <section class="deck" aria-label="Workspace">
+     <div class="kicker">01 / ${list.length?'Brief feed':'Workspace setup'}</div>
+     ${list.length?attention:setupPanel()}
+     ${matches.length?panel('For your interests',rows(matches),btn('settings','Edit','','jump')):''}
+   </section>`
  }
  if(page===1)body+=panel('All sources','<input class="field" id="query" type="search" aria-label="Search inbox" placeholder="Search notices, topics or sources" value="'+esc(q)+'"><div class="tabs">'+['All','Recent',...CATEGORIES,'Completed'].map(x=>btn('filter',x,x,x===filter?'active':'')).join('')+'</div><div id="listing">'+inbox()+'</div>')
  if(page===2)body+='<div class="columns"><div>'+conflictsHTML(b)+planner(b)+focus(b)+'</div><div>'+panel('Coming up',b.timeline.length?rows(b.timeline):emptyState(2,'No upcoming commitments','Use Add to plan on a dated notice or schedule a new one.',btn('schedule','Schedule an item',date,'soft')))+'</div></div>'
