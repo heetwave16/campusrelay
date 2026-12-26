@@ -13,12 +13,14 @@
 <body>
 <a class="skip" href="#screen">Skip to workspace</a>
 <dialog id="navDrawer" aria-label="Workspace navigation">
-  <button id="dismissNav" aria-label="Close navigation">×</button>
+  <button id="dismissNav" aria-label="Close navigation"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
 </dialog>
 <aside class="rail">
   <button class="brand" data-do="page" data-id="0" aria-label="CampusRelay home">
     <svg class="mark" width="36" height="36" viewBox="0 0 36 36" fill="currentColor" aria-hidden="true">
-      <path d="M0 10 18 1l18 9-18 9zM1 14l17 8 17-8v5l-17 8-17-8zm0 8 17 8 17-8v5l-17 8-17-8z"/>
+      <path d="M0 10 18 1l18 9-18 9z"/>
+      <path d="M1 14l17 8 17-8v5l-17 8-17-8z"/>
+      <path d="M1 22l17 8 17-8v5l-17 8-17-8z"/>
     </svg>
     CampusRelay
   </button>
@@ -55,7 +57,7 @@
   </div>
 </main>
 <dialog id="modal" aria-labelledby="modal-title">
-  <div class="between dialogbar"><h2 id="modal-title"></h2><button class="iconbtn" data-do="close" aria-label="Close">×</button></div>
+  <div class="between dialogbar"><h2 id="modal-title"></h2><button class="iconbtn" data-do="close" aria-label="Close"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
   <div id="inside"></div>
 </dialog>
 <div id="toast" role="status" hidden></div>

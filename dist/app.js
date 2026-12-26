@@ -33,7 +33,7 @@ if(window.matchMedia){
  })
 }
 function toast(msg){clearTimeout(toastTimer);$('toast').textContent=msg;$('toast').hidden=false;toastTimer=setTimeout(()=>$('toast').hidden=true,3800)}
-function show(title,html){$('modal-title').textContent=title;$('inside').innerHTML=html;if(!modal.open)modal.showModal();modal.scrollTop=0}
+function show(title,html){$('modal-title').textContent=title;$('inside').innerHTML=html;if(!modal.open)modal.showModal();else reveal($('inside'),6,0);modal.scrollTop=0}
 function change(){store.version++;persist()}
 function row(e,agenda=false){
  const saved=store.plan.includes(e.id),local=e.id.startsWith('local-')
@@ -43,13 +43,56 @@ const rows=(arr,empty='Nothing here yet.',agenda=false)=>arr.map(e=>row(e,agenda
 const panel=(title,body,action='')=>'<section class="panel"><div class="between"><h2>'+esc(title)+'</h2>'+action+'</div>'+body+'</section>'
 const brief=()=>personalBrief(visible(),store.plan,day,prefs.interests)
 function conflictsHTML(b){return b.clashes.map(p=>'<section class="alert"><b>'+relative(p.date)+' · '+(minutes(p.overlapEnd)-minutes(p.overlapStart))+' min overlap</b><p>'+esc(p.firstTitle)+' and '+esc(p.secondTitle)+' overlap from '+p.overlapStart+' to '+p.overlapEnd+'.</p>'+btn('resolve','Review options',p.first+'|'+p.second,'jump')+'</section>').join('')}
-function planner(b){
+function planner(){
  const days=Array.from({length:7},(_,i)=>shift(date,-((new Date(date+'T12:00').getDay()+6)%7)+i))
  const list=visible().filter(e=>store.plan.includes(e.id)&&e.date===date&&!e.done).sort((a,b)=>a.start.localeCompare(b.start))
  const controls=`<div class="weekNav">${btn('today','Today')}<button class="iconbtn" data-do="week" data-id="-7" aria-label="Previous week">${icon(8)}</button><button class="iconbtn" data-do="week" data-id="7" aria-label="Next week">${icon(9)}</button></div>`
  const week=days.map(d=>`<button data-do="day" data-id="${d}" aria-pressed="${date===d}" aria-label="${dateText(d,{weekday:'long',day:'numeric',month:'long'})}" class="${date===d?'active':''}">${dateText(d,{weekday:'short'})}<b>${Number(d.slice(-2))}</b></button>`).join('')
  const agenda=list.length?rows(list,'',true):`<div class="free">${icon(10)}No plans for ${date===day?'today':dateText(date)}</div>`
  return panel(dateText(date,{month:'long',year:'numeric'}),`<div class="days">${week}</div>${agenda}<div class="foot schedule"><button class="soft" data-do="schedule" data-id="${date}">${icon(11)} Schedule an item</button>${store.plan.length?btn('export','Export calendar'):''}</div>`,controls)
+}
+// Only the calendar changes on date navigation. Keep the rail, feed and search DOM in place.
+function selectDate(next,trigger){
+ const previous=date
+ date=next
+ const calendar=trigger.closest('.panel')
+ if(!calendar?.querySelector)return render()
+ const sameWeek=!!calendar.querySelector(`[data-do="day"][data-id="${date}"]`)
+ const restore=trigger===document.activeElement
+ calendar.outerHTML=planner()
+ const strip=document.querySelector('#screen .days')
+ const panel=strip.parentElement
+ if(restore){
+  const {do:action,id}=trigger.dataset
+  panel.querySelector(`[data-do="${action}"][data-id="${id}"]`)?.focus({preventScroll:true})
+ }
+ if(date===previous)return
+ const offset=date>previous?18:-18
+ if(sameWeek) reveal(strip.querySelector('.active'),0,0,0.85)
+ else reveal(strip,offset,0)
+ reveal(panel.querySelector('.free,.timeline'),0,5)
+}
+
+const motionPreference=window.matchMedia?.('(prefers-reduced-motion: reduce)')
+function reveal(el,x=0,y=10,scale=1,delay=0){
+ if(!el?.animate||motionPreference?.matches)return
+ el.animate([
+  {opacity:0,transform:`translate(${x}px,${y}px) scale(${scale})`},
+  {opacity:1,transform:'translate(0,0) scale(1)'}
+ ],{duration:320,delay,easing:'cubic-bezier(.16,1,.3,1)',fill:'backwards'})
+}
+let lastPage
+function animateView(){
+ const screen=$('screen')
+ if(page!==lastPage){
+  lastPage=page
+  if(!screen.querySelector||motionPreference?.matches)return
+  const parts=page===0?['.masthead','.cover','.deck','#pulse']:['.lead',':scope > .panel, :scope > .columns']
+  parts.forEach((selector,i)=>reveal(screen.querySelector(selector),0,12,1,i*48))
+  reveal(document.querySelector('#nav .active svg'),0,0,.78)
+ }else if(page===1||page===7){
+  reveal(screen.querySelector?.(page===1?'#listing':':scope > .panel:nth-of-type(2)'),0,5)
+ }
 }
 function suggestedSlot(b){
  let n=new Date(),from=Math.max(540,Math.ceil((n.getHours()*60+n.getMinutes())/15)*15)
@@ -75,21 +118,28 @@ function inbox(){
  return rows(list,'No matches. Try another filter or import a notice.')
 }
 import {peerURL} from './peer-config.js'
-const iconPaths=[
- 'M3 3h7v10H3zM14 3h7v6h-7zM3 17h7v4H3zM14 13h7v8h-7z',
- 'M2 13 6 4h12l4 9v7H2zM2 13h6l1.5 3h5l1.5-3h6',
- 'M3 5h18v16H3zM7 3v4m10-4v4M3 10h18M7 14h1m3 0h1m3 0h1M7 17h1m3 0h1',
- 'M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0ZM16 8l-2.5 5.5L8 16l2.5-5.5Z',
- 'M5 3h14v18l-7-5-7 5z',
- 'M12 3Q11 11 3 12q8 1 9 9 1-8 9-9-8-1-9-9ZM19 2v5m-2.5-2.5h5M5 17v4m-2-2h4',
- 'M8 11 5 14a4 4 0 0 0 5 6l4-4m2-3 3-3a4 4 0 0 0-5-6l-4 4M8 16l8-8',
- 'M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15',
- 'M15 6l-6 6 6 6','M9 6l6 6-6 6',
- 'M2 18h20M6 21h12M6 15a6 6 0 0 1 12 0M12 3v3M4 7l2 2m14-2-2 2M1 14h2m18 0h2',
- 'M5 12h14M12 5v14','M9 2h6m-3 3v-3m6 5 2-2M12 9v5m8-1a8 8 0 1 1-16 0 8 8 0 1 1 16 0',
- 'M4 12h16m-6-6 6 6-6 6', 'M5 19 19 5M6 5h13v13'
+// Each glyph has an ink contour and, where useful, a second accent stroke.
+const glyphs=[
+ ['M4 4.5A1.5 1.5 0 0 1 5.5 3h11A1.5 1.5 0 0 1 18 4.5V19a2 2 0 0 0 2 2H6a2 2 0 0 1-2-2ZM18 8h3.5v11.5A1.5 1.5 0 0 1 20 21M7.5 13h7m-7 3.5H12','M7.5 7h7v2.5h-7z'],
+ ['M2.5 13.5 5 5.7A2 2 0 0 1 7 4.3h10a2 2 0 0 1 2 1.4l2.5 7.8v5a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2zM3 13.5h5l1.8 3h4.4l1.8-3h5','M8.5 8.5h7'],
+ ['M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2ZM7.5 3v4m9-4v4M3 10h18','m9 15.2 2 2 4.2-4.3'],
+ ['M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0Z','m16.5 7.5-2.8 6.2-6.2 2.8 2.8-6.2Z'],
+ ['M3 7.5h6l2-3h7q2 0 2 2V10M3 7.5v11A1.5 1.5 0 0 0 4.5 20h13.7q1.5 0 1.8-1.6l1.6-8.1H7L5.2 20','M10 14h6'],
+ ['M7 8h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3ZM12 8V5M2 13v3m20-3v3','M9 13v2m6-2v2M13.5 3.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0Z'],
+ ['M7 8V4m10 4V4M5 8h14v3a7 7 0 0 1-14 0ZM12 18v3','M9 12h6'],
+ ['M2 8.8 12 4l10 4.8-10 4.8ZM5.5 10.6v5.6q6.5 5.3 13 0v-5.6','M22 9v7m0 2v1'],
+ ['M15 6l-6 6 6 6'],['M9 6l6 6-6 6'],
+ ['M2 17h20M6 20.5h12M6 14a6 6 0 0 1 12 0','M12 2.5v2.2M4 6l1.6 1.6M20 6l-1.6 1.6M1.5 13H3m18 0h1.5'],
+ ['M5 12h14M12 5v14'],['M9.5 2.5h5M12 3v2.5m6 2 1.7-1.7M20 13.5a8 8 0 1 1-16 0 8 8 0 1 1 16 0Z','M12 9v4.5l2.7 1.7'],
+ ['M4 12h16m-6-6 6 6-6 6'],['M5 19 19 5M6 5h13v13'],
+ ['M4 5h16q1 0 1 1v12q0 1-1 1H4q-1 0-1-1V6q0-1 1-1Z','m3.5 6 8.5 7 8.5-7'],
+ ['M5 5h14q2 0 2 2v9q0 2-2 2h-8l-5 3v-3H5q-2 0-2-2V7q0-2 2-2Z','M8 10h8m-8 4h5'],
+ ['M7 9v6m10-6v1q0 2-5 2t-5 3M10 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM10 18a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z','M20 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z']
 ]
-function icon(i){return '<svg aria-hidden="true" width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+iconPaths[i]+'"/></svg>'}
+function icon(i){
+ const [line,accent]=glyphs[i]
+ return `<svg class="glyph" aria-hidden="true" width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="${line}"/>${accent?`<path class="detailStroke" d="${accent}"/>`:''}</svg>`
+}
 function startPanel(title,b,pick,empty){
  const count=b.timeline.filter(e=>e.date===day).length
  const status=count?`${count} ${count===1?'plan':'plans'} today`:'No plans today'
@@ -143,7 +193,7 @@ function sourceGrid(waiting=false){
  return providers.map(([id,description])=>{
  const state=providerState.find(x=>x.id===id)
  const action=waiting?'<small>Checking…</small>':state?.configured?btn('sync',syncing===id?'Fetching…':'Fetch',id,'soft'):state?.oauth?'<a class="line" href="/auth/'+id+'">Connect</a>':btn('setup','Setup',id)
- return '<article class="source"><div class="between"><span class="badgeIcon">'+icon(id.includes('Calendar')?2:id==='Slack'?5:id==='Classroom'?7:id==='Drive'?4:1)+'</span>'+action+'</div><h3>'+esc(state?.label||providerNames[id])+'</h3><small>'+description+'</small><p class="connection '+(state?.configured?'ready':'')+'">'+(waiting?'Checking setup':state?.configured?'Configured':state?.oauth?'Sign-in required':'Setup required')+'</p>'+(state?.configured&&id==='Slack'?'<input id="slackChannel" autocomplete="off" placeholder="Channel ID" maxlength="32" aria-label="Slack channel ID">':'')+(state?.configured&&state.oauth?btn('disconnect','Disconnect',id,'jump'):'')+'</article>'
+ return '<article class="source"><div class="between"><span class="badgeIcon">'+icon(id.includes('Calendar')?2:id==='Slack'?16:id==='Classroom'?7:id==='Drive'?4:id==='GitHub'?17:15)+'</span>'+action+'</div><h3>'+esc(state?.label||providerNames[id])+'</h3><small>'+description+'</small><p class="connection '+(state?.configured?'ready':'')+'">'+(waiting?'Checking setup':state?.configured?'Configured':state?.oauth?'Sign-in required':'Setup required')+'</p>'+(state?.configured&&id==='Slack'?'<input id="slackChannel" autocomplete="off" placeholder="Channel ID" maxlength="32" aria-label="Slack channel ID">':'')+(state?.configured&&state.oauth?btn('disconnect','Disconnect',id,'jump'):'')+'</article>'
  }).join('')
 }
 async function checkSources(){
@@ -199,13 +249,13 @@ function render(){
        ${matches.length?panel('For your interests',rows(matches),btn('settings','Edit','','jump')):''}
      </section>
      <aside id="pulse" aria-label="Daily schedule" tabindex="-1">
-       ${planner(b)}
+       ${planner()}
        ${pick?`<div id="study" tabindex="-1">${focus(b,pick)}</div>`:''}
      </aside>
    </div>`
  }
  if(page===1)body+=panel('All sources','<input class="field" id="query" type="search" aria-label="Search inbox" placeholder="Search notices, topics or sources" value="'+esc(q)+'"><div class="tabs">'+['All','Recent',...CATEGORIES,'Completed'].map(x=>btn('filter',x,x,x===filter?'active':'')).join('')+'</div><div id="listing">'+inbox()+'</div>')
- if(page===2)body+='<div class="columns"><div>'+conflictsHTML(b)+planner(b)+focus(b)+'</div><div>'+panel('Coming up',b.timeline.length?rows(b.timeline):emptyState(2,'No upcoming commitments','Use Add to plan on a dated notice or schedule a new one.',btn('schedule','Schedule an item',date,'soft')))+'</div></div>'
+ if(page===2)body+='<div class="columns"><div>'+conflictsHTML(b)+planner()+focus(b)+'</div><div>'+panel('Coming up',b.timeline.length?rows(b.timeline):emptyState(2,'No upcoming commitments','Use Add to plan on a dated notice or schedule a new one.',btn('schedule','Schedule an item',date,'soft')))+'</div></div>'
  if(page===3||page===4){
  const category=page===3?'Opportunity':'Resource',items=b.ranked.filter(e=>e.category===category)
  let board=''
@@ -223,6 +273,7 @@ function render(){
  if(page===6)body+=sourcesPage()
  $('assistant').hidden=page!==5
  $('screen').innerHTML=body
+ animateView()
  if(page===6)checkSources()
  if(page===7)$('courseAdd').onsubmit=ev=>{ev.preventDefault();let name=new FormData(ev.target).get('course').trim();if(!name)return;subject=name;prefs.courses=[...new Set([...(prefs.courses||[]),name])];change()}
  if(page===1)$('query').oninput=e=>{q=e.target.value;$('listing').innerHTML=inbox()}
@@ -286,9 +337,9 @@ document.addEventListener('click',async event=>{
  case 'course':subject=id;render();break
  case 'tagNotice':edit({tags:[id]});break
  case 'untrack':prefs.courses=prefs.courses.filter(c=>c!==id);subject='';change();break
- case 'day':date=id;render();break
- case 'week':date=shift(date,+id);render();break
- case 'today':date=day;render();break
+ case 'day':selectDate(id,target);break
+ case 'week':selectDate(shift(date,+id),target);break
+ case 'today':selectDate(day,target);break
  case 'filter':filter=id;render();break
  case 'done':e.done=!e.done;change();toast(e.done?'Completed · Reopen in Inbox › Completed':'Reopened');break
  case 'toggle':if(store.plan.includes(id))store.remove(id);else store.save(id,store.version);modal.close();persist();toast(brief().clashes.length?'Plan updated · Check schedule overlaps':'Plan updated');break
