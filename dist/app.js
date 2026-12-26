@@ -14,6 +14,24 @@ const modal=$('modal')
 modal.addEventListener?.('close',()=>{
  if(!modal.open){batch=[];draft=null;$('inside').innerHTML='';$('modal-title').textContent=''}
 })
+// Reuse the same navigation and delegated actions inside a native modal on small screens.
+if(window.matchMedia){
+ const drawer=$('navDrawer'),rail=document.querySelector('.rail')
+ const compact=window.matchMedia('(max-width: 1024px)')
+ function placeRail(){
+  if(compact.matches)drawer.append(rail)
+  else{
+   if(drawer.open)drawer.close()
+   drawer.after(rail)
+  }
+ }
+ placeRail()
+ compact.addEventListener('change',placeRail)
+ $('openNav').onclick=()=>drawer.showModal()
+ drawer.addEventListener('click',event=>{
+  if(event.target===drawer||event.target.closest('button'))drawer.close()
+ })
+}
 function toast(msg){clearTimeout(toastTimer);$('toast').textContent=msg;$('toast').hidden=false;toastTimer=setTimeout(()=>$('toast').hidden=true,3800)}
 function show(title,html){$('modal-title').textContent=title;$('inside').innerHTML=html;if(!modal.open)modal.showModal();modal.scrollTop=0}
 function change(){store.version++;persist()}
@@ -77,19 +95,23 @@ function startPanel(title,b,pick,empty){
  const status=count?`${count} ${count===1?'plan':'plans'} today`:'No plans today'
  const hour=new Date().getHours()
  const edition=hour<12?'Morning':hour<17?'Afternoon':'Evening'
- return `<section class="cover">
-   <div class="coverCopy">
-     <div class="kicker">${empty?'Getting started':'Daily brief'} · ${edition} edition</div>
+ return `<header class="masthead">
+   <div>
+     <div class="edition"><time id="brief-date" datetime="${day}">${dateText(day,{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</time></div>
      <h1>${title}</h1>
-     <h2>Campus updates, all in one place.</h2>
+   </div>
+   <div class="summary">
+     <a href="#pulse">${icon(2)}${status}</a>
+     ${pick?`<a href="#study">${icon(12)}Study block ${pick.date===day?'':'tomorrow '}${pick.start}–${pick.end}</a>`:''}
+   </div>
+ </header>
+ <section class="cover">
+   <div class="coverCopy">
+     <div class="kicker">${empty?'Getting started':edition+' edition'}</div>
+     <h2>Campus updates,<br>all in one place.</h2>
      <p>${empty?'Import or paste a notice to start building your daily brief.':'Upcoming work ranked by urgency, conflicts and interests.'}</p>
-     <div class="summary">
-       <a href="#pulse">${icon(2)}${status}</a>
-       ${pick?`<a href="#study">${icon(12)}Study block ${pick.date===day?'':'tomorrow '}${pick.start}–${pick.end}${icon(13)}</a>`:''}
-     </div>
      <div class="foot"><button class="solid" data-do="page" data-id="6">Explore sources ${icon(13)}</button>${btn('import','Paste a notice','','line')}</div>
    </div>
-   <a class="scrollCue" href="#pulse">${icon(13)}Scroll for today’s schedule &amp; workspace</a>
  </section>`
 }
 function setupPanel(){
@@ -160,10 +182,6 @@ function render(){
  $('nav').innerHTML=[0,1,2,7,3,4,5,6].map(i=>([0,3,5].includes(i)?'<div class="navGroup">'+({0:'Workspace',3:'Discover',5:'Tools'})[i]+'</div>':'')+'<button data-do="page" data-id="'+i+'" '+(page===i?'class="active" aria-current="page"':'')+'>'+icon(i)+pages[i]+(i===1&&count?'<span class="counter">'+count+'</span>':'')+'</button>').join('')
  $('nav').scrollLeft=navOffset
  $('where').textContent=pages[page]
- const dateStamp=$('brief-date')
- dateStamp.hidden=page!==0
- dateStamp.dateTime=day
- dateStamp.textContent=dateText(day,{weekday:'long',day:'numeric',month:'long'})
  const title=['Your daily brief','Campus inbox','Plan your week','Opportunities','Learning resources','Agent workspace','Connected sources','Your courses'][page]
  const subtitle=['', 'Search notices, review imports or reopen completed work.', 'Only timed items are checked for overlaps. Times follow this device.', 'Your saved opportunities ranked by interest. Check eligibility at the source.', 'Collect course readings, references and useful links.', 'Run a local check or ask your connected model below.', 'Read-only imports. Every new item starts private.', 'Group classes, assignments and resources by course name or tag.'][page]
  let body=page===0?'':`<div class="lead"><div class="between"><h1>${title}</h1><time datetime="${day}">${icon(2)}${dateText(day,{weekday:'long',day:'numeric',month:'long'})}</time></div>${subtitle?`<p>${subtitle}</p>`:''}</div>`
@@ -175,15 +193,16 @@ function render(){
  const attention=conflictsHTML(b)+panel('Needs attention',priorities.length?rows(priorities):emptyState(1,'No pending deadlines','Add a dated notice to see it here.'),btn('page','All notices','1','jump'))+panel('Last 72 hours',rows(recent.slice(0,4),'No new notices in the last three days.'),btn('page','Sources','6','jump'))
  const pick=suggestedSlot(b)
  body=startPanel(title,b,pick,!list.length)+`
-   <section id="pulse" aria-label="Today’s pulse" tabindex="-1">
-     ${planner(b)}
-     ${pick?`<div id="study" tabindex="-1">${focus(b,pick)}</div>`:''}
-   </section>
-   <section class="deck" aria-label="Workspace">
-     <div class="kicker">01 / ${list.length?'Brief feed':'Workspace setup'}</div>
-     ${list.length?attention:setupPanel()}
-     ${matches.length?panel('For your interests',rows(matches),btn('settings','Edit','','jump')):''}
-   </section>`
+   <div class="workspace">
+     <section class="deck" aria-label="Workspace">
+       ${list.length?attention:setupPanel()}
+       ${matches.length?panel('For your interests',rows(matches),btn('settings','Edit','','jump')):''}
+     </section>
+     <aside id="pulse" aria-label="Daily schedule" tabindex="-1">
+       ${planner(b)}
+       ${pick?`<div id="study" tabindex="-1">${focus(b,pick)}</div>`:''}
+     </aside>
+   </div>`
  }
  if(page===1)body+=panel('All sources','<input class="field" id="query" type="search" aria-label="Search inbox" placeholder="Search notices, topics or sources" value="'+esc(q)+'"><div class="tabs">'+['All','Recent',...CATEGORIES,'Completed'].map(x=>btn('filter',x,x,x===filter?'active':'')).join('')+'</div><div id="listing">'+inbox()+'</div>')
  if(page===2)body+='<div class="columns"><div>'+conflictsHTML(b)+planner(b)+focus(b)+'</div><div>'+panel('Coming up',b.timeline.length?rows(b.timeline):emptyState(2,'No upcoming commitments','Use Add to plan on a dated notice or schedule a new one.',btn('schedule','Schedule an item',date,'soft')))+'</div></div>'
@@ -335,7 +354,8 @@ document.addEventListener('click',async event=>{
  }
 })
 document.addEventListener('keydown',ev=>{
- if((ev.metaKey||ev.ctrlKey)&&ev.key.toLowerCase()==='k'&&!modal.open&&!ev.target.closest?.('#agent-app,dialog')){
+ if((ev.metaKey||ev.ctrlKey)&&ev.key.toLowerCase()==='k'&&!modal.open&&!ev.target.closest?.('#agent-app,dialog:not(#navDrawer)')){
+ if($('navDrawer').open)$('navDrawer').close()
  ev.preventDefault();page=1;filter='All';q='';render();window.scrollTo(0,0);$('query').focus()
  }
 })
