@@ -44,11 +44,9 @@ function focus(b){
    <small>${relative(pick.date)} · 45 min</small>
    ${task?`<p>Prepare for ${esc(task.title)}</p>`:''}
    <button class="jump" data-do="focus" data-id="${esc([pick.date,pick.start,pick.end,task?.id||''].join('|'))}">Review block ${icon(13)}</button>
-   <svg class="books" aria-hidden="true" viewBox="0 0 114 94" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
-    <path d="M17 57 65 43l34 14v12L51 85 17 70Q10 64 17 57Z" fill="#d5c8f3"/><path d="M51 85Q46 77 51 73l48-16M16 58l35 15M56 77l37-13"/>
-    <path d="m22 41 42-12 33 12q-5 6 0 13L54 67 22 54Z" fill="#fcfbff"/><path d="M22 41l32 13 43-13M54 54v13M59 58l30-9M34 46v12m5-10v12"/>
-    <path d="M29 26 67 16l26 11v11L55 49 29 38Q24 32 29 26Z" fill="#c3b4ec"/><path d="m29 26 26 11 38-10M55 37q-4 4 0 12M60 41l27-8"/>
-    <path d="M16 9q1 10 9 11-8 1-9 11-1-10-9-11 8-1 9-11ZM98 5v12m-6-6h12M42 6v8m-4-4h8"/>
+   <svg class="orbits" aria-hidden="true" viewBox="0 0 160 160" fill="none" stroke="currentColor" stroke-width="1.3">
+     ${Array.from({length:18},(_,i)=>`<ellipse cx="80" cy="80" rx="31" ry="76" transform="rotate(${10*i} 80 80)"/>`).join('')}
+     <circle cx="80" cy="80" r="19" fill="var(--accent)" stroke="none"/>
    </svg></section>`
 }
 function inbox(){
@@ -58,22 +56,23 @@ function inbox(){
 }
 import {peerURL} from './peer-config.js'
 const iconPaths=[
-'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
-'M3 13l4-9h10l4 9v7H3zM3 13h5l2 3h4l2-3h5',
-'M3 5h18v16H3zM7 3v4m10-4v4M3 10h18M7 14h2m3 0h2m-7 3h2',
-'M12 21c0-5 4-9 9-9-5 0-9-4-9-9 0 5-4 9-9 9 5 0 9 4 9 9zM19 2v5m-2.5-2.5h5',
-'M5 3h14v18l-7-5-7 5z',
-'M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-6 4v-4H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM7 9h10M7 13h6',
-'M6 13h12v2a6 6 0 0 1-12 0zM8 3v5m8-5v5M5 9h14M12 21v2',
-'M12 6C9 4 6 4 2 4v14c4 0 7 0 10 2 3-2 6-2 10-2V4c-4 0-7 0-10 2v14',
-'M15 6l-6 6 6 6','M9 6l6 6-6 6',
-'M2 18h20M6 21h12M6 15a6 6 0 0 1 12 0M12 3v3M4 7l2 2m14-2-2 2M1 14h2m18 0h2',
-'M5 12h14M12 5v14','M9 2h6m-3 3v-3m6 5 2-2M12 9v5m8-1a8 8 0 1 1-16 0 8 8 0 1 1 16 0',
-'M4 12h16m-6-6 6 6-6 6'
+ 'M3 3h7v10H3zM14 3h7v6h-7zM3 17h7v4H3zM14 13h7v8h-7z',
+ 'M2 13 6 4h12l4 9v7H2zM2 13h6l1.5 3h5l1.5-3h6',
+ 'M3 5h18v16H3zM7 3v4m10-4v4M3 10h18M7 14h1m3 0h1m3 0h1M7 17h1m3 0h1',
+ 'M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0ZM16 8l-2.5 5.5L8 16l2.5-5.5Z',
+ 'M5 3h14v18l-7-5-7 5z',
+ 'M12 3Q11 11 3 12q8 1 9 9 1-8 9-9-8-1-9-9ZM19 2v5m-2.5-2.5h5M5 17v4m-2-2h4',
+ 'M8 11 5 14a4 4 0 0 0 5 6l4-4m2-3 3-3a4 4 0 0 0-5-6l-4 4M8 16l8-8',
+ 'M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15',
+ 'M15 6l-6 6 6 6','M9 6l6 6-6 6',
+ 'M2 18h20M6 21h12M6 15a6 6 0 0 1 12 0M12 3v3M4 7l2 2m14-2-2 2M1 14h2m18 0h2',
+ 'M5 12h14M12 5v14','M9 2h6m-3 3v-3m6 5 2-2M12 9v5m8-1a8 8 0 1 1-16 0 8 8 0 1 1 16 0',
+ 'M4 12h16m-6-6 6 6-6 6', 'M5 19 19 5M6 5h13v13'
 ]
-function icon(i){return '<svg aria-hidden="true" width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="'+iconPaths[i]+'"/></svg>'}
+function icon(i){return '<svg aria-hidden="true" width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+iconPaths[i]+'"/></svg>'}
 function startPanel(){
  return `<section class="welcome"><div>
+   <div class="kicker">Getting started</div>
    <h2>Campus updates,<br>all in one place.</h2>
    <p>Import or paste a notice to start building your daily brief.</p>
    <div class="foot"><button class="solid" data-do="page" data-id="6">Explore sources ${icon(13)}</button>${btn('import','Paste a notice','','line')}</div>
@@ -85,7 +84,7 @@ function setupPanel(){
   [2,'Import a calendar','Add events from an iCalendar file.'],
   [5,'Ask agents','Check deadlines and find free time.']
  ]
- const links=actions.map(([i,title,detail])=>`<button data-do="${i===2?'file':'page'}" data-id="${i}"><span class="badgeIcon">${icon(i)}</span><span><strong>${title}</strong><small>${detail}</small></span>${icon(9)}</button>`).join('')
+ const links=actions.map(([i,title,detail])=>`<button data-do="${i===2?'file':'page'}" data-id="${i}"><span class="badgeIcon">${icon(i)}</span><span><strong>${title}</strong><small>${detail}</small></span>${icon(14)}</button>`).join('')
  return panel('Set up your workspace',`<div class="shortcuts">${links}</div><input hidden type="file" id="file" accept=".ics">`)
 }
 function emptyState(i,title,info,action=''){

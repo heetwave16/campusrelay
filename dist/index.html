@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#123832">
+  <meta name="theme-color" content="#f7f6f2">
   <title>CampusRelay · Student workspace</title>
   <link rel="stylesheet" href="assistant.css">
   <link rel="stylesheet" href="styles.css">
@@ -14,20 +14,22 @@
 <a class="skip" href="#screen">Skip to workspace</a>
 <aside class="rail">
   <button class="brand" data-do="page" data-id="0" aria-label="CampusRelay home">
-    <svg viewBox="0 0 36 36" width="33" height="33" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#126453"/><path fill="white" d="m5 14 13-7 13 7-13 7zm5 5 8 4 8-4v6l-8 4-8-4zm19-2 2-1v8h-2z"/></svg>
+    <svg class="mark" width="36" height="36" viewBox="0 0 36 36" fill="currentColor" aria-hidden="true">
+      <path d="M0 10 18 1l18 9-18 9zM1 14l17 8 17-8v5l-17 8-17-8zm0 8 17 8 17-8v5l-17 8-17-8z"/>
+    </svg>
     CampusRelay
   </button>
   <nav id="nav" aria-label="Student workspace"></nav>
   <div class="railbottom">
-    <button data-do="settings"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 7h4m6 0h8M3 17h9m6 0h3"/><circle cx="10" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg>Preferences</button>
+    <button data-do="settings"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2 7h5m6 0h9M2 17h10m6 0h4"/><circle cx="10" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg>Preferences</button>
   </div>
 </aside>
 <main>
   <header class="topbar">
-    <div class="trail">Workspace <span aria-hidden="true">/</span> <strong id="where">Daily brief</strong></div>
+    <div class="trail"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="1.5" y="3" width="17" height="14" rx="1"/><path d="M7 3v14"/></svg> Workspace <span aria-hidden="true">/</span> <strong id="where">Daily brief</strong></div>
     <div class="tools">
       <button class="line" data-do="search"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>Search notices<kbd>⌘ K</kbd></button>
-      <button data-do="import" class="solid"><span aria-hidden="true">+</span> Add notice</button>
+      <button data-do="import" class="solid"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" stroke="currentColor" stroke-width="1.7"><path d="M2 9h14M9 2v14"/></svg> Add notice</button>
     </div>
   </header>
   <div class="wrap">
