@@ -1,0 +1,4 @@
+#!/bin/sh
+# CampusRelay ships its browser assets with no package dependencies.
+set -eu
+test -f dist/index.html

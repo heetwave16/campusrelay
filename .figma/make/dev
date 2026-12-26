@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+# Serve only the workspace assets, not the private loopback account server.
+exec pnpm dlx 'vite@^8.3.7' dist --host 0.0.0.0 --port "$PORT" --strictPort
