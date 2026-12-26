@@ -3,6 +3,7 @@
 !.env.example
 .openai/
 .netlify/
+.vercel/
 node_modules/
 release/
 .DS_Store
