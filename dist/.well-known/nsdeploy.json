@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "campus_relay",
+      "front_man": "campus_coordinator",
+      "aliases": [
+        "campus_relay",
+        "campus_coordinator"
+      ],
+      "url": "campus_relay"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

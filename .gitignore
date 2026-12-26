@@ -1,0 +1,9 @@
+.env
+.env.*
+!.env.example
+.openai/
+.netlify/
+node_modules/
+release/
+.DS_Store
+*.log

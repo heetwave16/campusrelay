@@ -1,0 +1,83 @@
+{
+  "brand": "CampusRelay",
+  "networks": [
+    {
+      "name": "campus_relay",
+      "front_man": "campus_coordinator",
+      "hocon": "./campus_relay.network.json",
+      "description": "A student-controlled campus agent exchange for academic notices, schedules, opportunities, resources and personal planning.",
+      "tags": [
+        "education",
+        "campus",
+        "student",
+        "agentic-web"
+      ],
+      "sample_queries": [
+        "Which shared assignments have deadlines coming up?",
+        "Check my shared plan for overlapping times.",
+        "Find learning resources in my shared notices.",
+        "List the opportunities I have shared.",
+        "Ask the independent opportunity board for open Python issues for new contributors."
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [
+    "http://127.0.0.1:8788"
+  ],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Only listed public peer sites, following user approval."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "campus_relay",
+    "front_man": "campus_coordinator",
+    "available": false,
+    "reason": "Public browser-local agent network."
+  },
+  "theme": {
+    "primary": "#126450"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "campus_relay",
+        "front_man": "campus_coordinator",
+        "aliases": [
+          "campus_relay",
+          "campus_coordinator"
+        ],
+        "url": "campus_relay"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "search_campus",
+      "read_plan",
+      "save_to_plan"
+    ]
+  }
+}

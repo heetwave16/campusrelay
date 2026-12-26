@@ -1,0 +1,7 @@
+{
+  "protocol": "nsdeploy-agent-mcp/v1",
+  "network": "campus_relay",
+  "front_man": "campus_coordinator",
+  "available": false,
+  "reason": "Public browser-local agent network."
+}
