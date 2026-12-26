@@ -1,44 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {CampusStore,courseList,personalBrief,slots,calendarText,parseCalendar} from '../dist/core.js'
-import {relayMessages,ingestRelay,createActivity} from '../dist/live.js'
+import {createActivity} from '../dist/live.js'
 import {TraceBus} from '../dist/runtime/trace.js'
 
-const today='2030-12-31'
-test('relay runs calendar, extraction, validation, course, conflict, ranking and slot engines',()=>{
- const store=new CampusStore([])
- const brief=()=>personalBrief(store.entries,store.plan,today,['Python'])
- const slot=()=>slots(brief().timeline,today)[0]
- const messages=relayMessages(today,slot())
- const ingest=i=>ingestRelay(store,messages[i],today)
- assert.equal(slot().start,'09:00')
- assert.equal(ingest(0).category,'Schedule')
- assert.equal(slot().start,'10:00')
- const seminar=ingest(1)
- assert.equal(slot().start,'10:30')
- assert.equal(brief().clashes.length,1)
- assert.equal(brief().clashes[0].overlapStart,'09:30')
- assert.equal(brief().clashes[0].overlapEnd,'10:00')
- assert.equal(ingest(2).category,'Academic')
- assert.equal(courseList(store.entries)[0].items.length,3)
- const match=ingest(3)
- assert.equal(match.category,'Opportunity')
- assert.equal(match.date,'2031-01-02')
- assert.ok(brief().ranked.includes(match))
- assert.equal(parseCalendar(calendarText(brief().timeline)).out.length,4)
- assert.ok(store.entries.every(e=>e.shared===false))
- assert.equal(ingest(1),null)
- store.remove(seminar.id)
- assert.equal(brief().clashes.length,0)
- assert.equal(slot().start,'10:00')
-})
-test('late arrival uses tomorrow and malformed input does not mutate the store',()=>{
- const store=new CampusStore([])
- const events=relayMessages(today,undefined)
- assert.throws(()=>ingestRelay(store,{channel:'Calendar',raw:''},today))
- assert.equal(store.entries.length,0)
- assert.equal(ingestRelay(store,events[0],today).date,'2031-01-01')
-})
 test('overlapping agent spans route independently without copying private text',()=>{
  const bus=new TraceBus(),feed=createActivity()
  bus.addEventListener('event',e=>feed.trace(e.detail))
@@ -54,27 +19,42 @@ test('overlapping agent spans route independently without copying private text',
  assert.equal(feed.history.length,24)
 })
 
-test('dashboard subscription reflects each arrival and removes only relay items',async t=>{
- const nodes={},events={},updates=[]
- globalThis.window={scrollTo(){}}
- globalThis.document={
-  getElementById(id){return nodes[id]??={innerHTML:'',textContent:'',showModal(){this.open=true},close(){this.open=false}}},
-  addEventListener(name,fn){events[name]=fn},querySelector(selector){return this.getElementById(selector.slice(1))},
-  dispatchEvent(event){events[event.type]?.();updates.push(nodes.screen.innerHTML)}
- }
- t.mock.method(globalThis,'setTimeout',fn=>{queueMicrotask(fn);return 0})
- const {store}=await import('../dist/board.js')
- const personal=store.add({title:'Personal',source:'Notebook',detail:'',category:'Resource'}).entry
- await import('../dist/app.js')
- const click=action=>events.click({target:{closest:()=>({dataset:{do:action}})}})
- await click('relayInfo')
- assert.equal(store.entries.length,1)
- await click('relayRun')
- assert.equal(updates.length,4)
- assert.match(updates[0],/Portfolio review/)
- assert.match(updates[1],/30 min overlap/)
- assert.match(updates[2],/field journal/)
- assert.match(updates[3],/Accessible maps/)
- await click('relayRemove');await click('relayConfirm')
- assert.deepEqual(store.entries,[personal]);assert.deepEqual(store.plan,[])
+import {extractNotice} from '../dist/core.js'
+import {parseUpload} from '../dist/ingest.js'
+import {store,restore,undoAgent,day} from '../dist/board.js'
+import {registerActions} from '../dist/site-actions.js'
+import {calendarFeed,preview} from '../preview.mjs'
+
+test('real input formats, relative dates and course linking',()=>{
+ const parsed=extractNotice('Subject: MATH-202 seminar\nthis Friday 4pm to 5pm in Room 109',new Date(2030,0,1))
+ assert.deepEqual([parsed.date,parsed.start,parsed.end,parsed.location],['2030-01-04','16:00','17:00','Room 109'])
+ assert.equal(courseList([parsed])[0].name,'MATH 202')
+ const text='CS 101\nLab due 2030-02-01\nEssay due 2030-03-01'
+ for(const file of ['a.md','a.txt'])assert.equal(parseUpload(file,text).out.length,2)
+ const mail=parseUpload('a.eml','Subject: CS 101 test\r\nDate: 1 Jan 2030 12:00:00 GMT\r\nContent-Transfer-Encoding: base64\r\n\r\n'+btoa('tomorrow at 4pm to 5pm')).out[0]
+ assert.equal(mail.start,'16:00');assert.equal(mail.source,'Email')
+ assert.equal(parseUpload('a.json','[{"text":"Seminar tomorrow"}]').out[0].source,'Slack export')
+ assert.equal(restore({entries:[{...parsed,id:'local-1',providerId:'local-relay:old'}]}).entries.length,0)
+})
+test('feed identity survives time changes; no link retained and loopback blocked',async()=>{
+ const data={kind:'Calendar',url:'https://calendar.example/secret'}
+ const read=time=>preview(data,{},fetch,async()=>`BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:stable\nSUMMARY:Review\nDTSTART:20300101T${time}0000\nDTEND:20300101T130000\nEND:VEVENT\nEND:VCALENDAR`)
+ const a=await read('10'),b=await read('11')
+ assert.equal(a.out[0].providerId,b.out[0].providerId);assert.doesNotMatch(JSON.stringify(a),/secret/)
+ await assert.rejects(calendarFeed('https://127.0.0.1/'))
+})
+test('GitHub searches assignments and reviews, preserves actual milestone dates',async()=>{
+ const calls=[]
+ const result=await preview({kind:'GitHub',username:'student'}, {},async url=>{
+  calls.push(url);return Response.json({items:[{id:1,title:'Task',milestone:{due_on:'2030-01-01T00:00:00Z'}}]})
+ })
+ assert.equal(calls.length,2);assert.equal(result.out.length,1);assert.equal(result.out[0].date,'2030-01-01')
+})
+test('agent create, privacy, move, undo and stale version protection',()=>{
+ const actions={};registerActions({register:a=>actions[a.name]=a.execute})
+ const args={title:'Study',date:day,start:'15:00',end:'15:45',course:'CS 101',category:'Schedule',expectedVersion:store.version}
+ assert.ok(actions.create_commitment(args).ok);assert.equal(actions.create_commitment(args).ok,false)
+ const item=store.entries[0],move={id:item.id,date:day,start:'17:00',end:'17:45',expectedVersion:store.version}
+ assert.equal(actions.move_commitment(move).ok,false);item.shared=true
+ assert.ok(actions.move_commitment(move).ok);assert.equal(item.start,'17:00');assert.ok(undoAgent());assert.equal(store.entries[0].start,'15:00')
 })

@@ -11,7 +11,7 @@ export function validateEntry(e){
  if(e.url&&!safeUrl(e.url))return 'Use an HTTP or HTTPS source link.';
  return null;
 }
-export function cleanEntry(e,id){return {id,...(typeof e.providerId==="string"&&e.providerId.length<=1024?{providerId:e.providerId}:{}),category:e.category,title:e.title.trim(),date:e.date||'',start:e.start||'',end:e.end||'',source:e.source.trim(),detail:e.detail.trim(),tags:(Array.isArray(e.tags)?e.tags:[]).slice(0,8).map(s=>String(s).slice(0,45)),url:safeUrl(e.url)}}
+export function cleanEntry(e,id){return {id,location:typeof e.location==='string'?e.location.trim().slice(0,160):'',...(typeof e.providerId==="string"&&e.providerId.length<=1024?{providerId:e.providerId}:{}),category:e.category,title:e.title.trim(),date:e.date||'',start:e.start||'',end:e.end||'',source:e.source.trim(),detail:e.detail.trim(),tags:(Array.isArray(e.tags)?e.tags:[]).slice(0,8).map(s=>String(s).slice(0,45)),url:safeUrl(e.url)}}
 export function conflicts(entries){
  let dated=entries.filter(e=>e.date&&e.start&&e.end);
  let pairs=[];
@@ -27,7 +27,7 @@ export class CampusStore{
  remove(id){if(!this.plan.includes(id))return {ok:false,reason:'Item is not in the plan.'};this.plan=this.plan.filter(x=>x!==id);this.version++;return {ok:true,version:this.version}}
 }
 const escapeIcs=s=>String(s).replace(/\r\n?/g,'\n').replaceAll('\\','\\\\').replaceAll('\n','\\n').replaceAll(';','\\;').replaceAll(',','\\,');
-export function calendarText(entries){let lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//CampusRelay//Student Plan//EN','CALSCALE:GREGORIAN'];for(let e of entries){if(!e.date)continue;let ds=e.date.replaceAll('-','');let uid=e.id+'@campusrelay';lines.push('BEGIN:VEVENT','UID:'+uid,'DTSTAMP:'+new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z/,'Z'),'SUMMARY:'+escapeIcs(e.title),'DESCRIPTION:'+escapeIcs(e.detail+'\nSource: '+e.source));if(e.start&&e.end){lines.push('DTSTART:'+ds+'T'+e.start.replace(':','')+'00','DTEND:'+ds+'T'+e.end.replace(':','')+'00')}else lines.push('DTSTART;VALUE=DATE:'+ds);lines.push('END:VEVENT')}return lines.concat('END:VCALENDAR','').join('\r\n')}
+export function calendarText(entries){let lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//CampusRelay//Student Plan//EN','CALSCALE:GREGORIAN'];for(let e of entries){if(!e.date)continue;let ds=e.date.replaceAll('-','');let uid=e.id+'@campusrelay';lines.push('BEGIN:VEVENT','UID:'+uid,'DTSTAMP:'+new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z/,'Z'),'SUMMARY:'+escapeIcs(e.title),'DESCRIPTION:'+escapeIcs(e.detail+'\nSource: '+e.source));if(e.location)lines.push('LOCATION:'+escapeIcs(e.location));if(e.start&&e.end){lines.push('DTSTART:'+ds+'T'+e.start.replace(':','')+'00','DTEND:'+ds+'T'+e.end.replace(':','')+'00')}else lines.push('DTSTART;VALUE=DATE:'+ds);lines.push('END:VEVENT')}return lines.concat('END:VCALENDAR','').join('\r\n')}
 
 // Conservative, reviewable extraction of a pasted notice. Unknown fields stay blank.
 function initialNotice(raw){
@@ -47,8 +47,23 @@ export const iso=d=>[d.getFullYear(),pad(d.getMonth()+1),pad(d.getDate())].join(
 export function shift(date,n){let d=new Date(date+'T12:00:00');d.setDate(d.getDate()+n);return iso(d)}
 export const minutes=t=>Number(t.slice(0,2))*60+Number(t.slice(3))
 export const clock=m=>pad(Math.floor(m/60))+':'+pad(m%60)
+export function courseCodes(text){
+ const codes=[]
+ for(const match of text.matchAll(/\b([a-z]{2,7})[ -]?(\d{2,3}[a-z]?)\b/gi)){
+  const prefix=match[1].toUpperCase()
+  if(!/^(CS|CSE|IT|EE|ECE|ME|MATH|HIST|PHYS|CHEM|BIO|ENG|ECON|PSY|DES|STAT|ART|LAW|BUS|COMP|PHIL|SOC|DATA)$/.test(prefix)&&
+    (match[1]!==prefix||/^(ROOM|RM|HALL|BLDG|LAB|DUE|AT|ON|BY|IN|AM|PM|TO|THE|JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)$/.test(prefix)))continue
+  codes.push(prefix+' '+match[2].toUpperCase())
+ }
+ return [...new Set(codes)]
+}
 export function extractNotice(raw,now=new Date()){
  const e=initialNotice(raw),s=e.detail.toLowerCase(),today=iso(now)
+ const subject=e.detail.match(/^subject:\s*(.+)$/im)?.[1]
+ e.title=(subject||e.detail.split(/\r?\n/).find(line=>!/^\s*(from:|to:|sent:|date:|dear\b|hi\b|hello\b)/i.test(line))||e.title).replace(/^\s*(?:#+\s*|\[[^\]]+\]\s*[^:]{1,35}:\s*|(?:re|fw|fwd):\s*)/i,'').trim().slice(0,180)
+ e.source=subject?'Email':/whatsapp/i.test(s)?'WhatsApp':/slack/i.test(s)?'Slack':e.source||'Pasted notice'
+ e.tags=courseCodes(e.detail)
+ e.location=e.detail.match(/\b(?:location|venue)\s*:\s*([^\n,;]{1,80})/i)?.[1]||e.detail.match(/\b(?:room|rm\.?|hall|lab)\s+[A-Z]?\d+[A-Z]?\b/i)?.[0]||''
  const named=s.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[ ,]*(20\d\d)?\b/)
  const numeric=s.match(/\b(\d{1,2})[/.](\d{1,2})[/.](20\d\d)\b/)
  const days='sunday monday tuesday wednesday thursday friday saturday'.split(' ')
@@ -61,9 +76,11 @@ export function extractNotice(raw,now=new Date()){
  else if(day>=0)e.date=shift(today,(day-now.getDay()+7)%7||(/\bnext\b/.test(s)?7:0))
  }
  if(e.date&&(isNaN(Date.parse(e.date))||new Date(e.date).toISOString().slice(0,10)!==e.date))e.date=''
- const times=[...s.replace(/https?:\/\/\S+/g,'').matchAll(/\b(\d{1,2})(?::([0-5]\d))?\s*(am|pm)?\b/g)].filter(x=>x[2]||x[3]).map(x=>{let h=+x[1];if(x[3]&&(h>12||!h)||h>23)return '';return pad(x[3]?h%12+(x[3]==='pm'?12:0):h)+':'+(x[2]||'00')}).filter(Boolean)
+ const times=[...s.replace(/\b(\d{1,2})\s*(?:-|–|to)\s*(\d{1,2})\s*(am|pm)\b/g,'$1$3 to $2$3').replace(/https?:\/\/\S+/g,'').matchAll(/\b(\d{1,2})(?::([0-5]\d))?\s*(am|pm)?\b/g)].filter(x=>x[2]||x[3]).map(x=>{let h=+x[1];if(x[3]&&(h>12||!h)||h>23)return '';return pad(x[3]?h%12+(x[3]==='pm'?12:0):h)+':'+(x[2]||'00')}).filter(Boolean)
  if(times.length){e.start=times[0];e.end=times[1]||''}
  if(/\b(lab|seminar|tutorial session)\b/.test(s)&&!/\b(submission|due|deadline)\b/.test(s))e.category='Schedule'
+ if(/\b(deadline|due|submit|submission)\b/.test(s)&&e.category!=='Opportunity')e.category='Academic'
+ e.kind=e.category==='Academic'?(/\b(deadline|due|submit|submission|assignment|exam)\b/.test(s)?'Deadline':'Announcement'):e.category
  return e
 }
 export function slots(list,date,length=45,from=540){
@@ -86,10 +103,11 @@ export function parseCalendar(text){
  for(let block of text.replace(/\r?\n[ \t]/g,'').split('BEGIN:VEVENT').slice(1)){
  block=block.split('END:VEVENT')[0]
  const read=k=>block.match(new RegExp('^'+k+'(?:;[^:\\n]*)?:(.*)$','mi'))?.[1]?.trim()||''
- const stamp=k=>{let v=read(k).match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(?:\d\d)?(Z)?)?$/);if(!v)return null;let d=v[1]+'-'+v[2]+'-'+v[3],t=v[4]?v[4]+':'+v[5]:'';if(v[6]){let x=new Date(d+'T'+t+':00Z');if(isNaN(x))return null;d=iso(x);t=clock(x.getHours()*60+x.getMinutes())}return {date:d,time:t}}
+ const stamp=k=>{let v=read(k).match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(?:\d\d)?(Z)?)?$/);if(!v)return null;let d=v[1]+'-'+v[2]+'-'+v[3],t=v[4]?v[4]+':'+v[5]:'';if(v[6]){let x=new Date(d+'T'+t+':00Z');if(isNaN(+x))return null;d=iso(x);t=clock(x.getHours()*60+x.getMinutes())}return {date:d,time:t}}
  const a=stamp('DTSTART'),b=stamp('DTEND'),zone=block.match(/DTSTART;TZID=([^:]+)/)?.[1]
  if(!a||read('RRULE')||read('STATUS')==='CANCELLED'||zone&&zone!==Intl.DateTimeFormat().resolvedOptions().timeZone||a.time&&(!b||b.date!==a.date)||!a.time&&b&&b.date!==shift(a.date,1)){skipped++;continue}
- let e={title:read('SUMMARY').replace(/\\([,;])/g,'$1'),category:'Schedule',source:'Calendar import',url:safeUrl(read('URL')),tags:[],date:a.date,start:a.time,end:b?.time||'',detail:read('LOCATION')||read('DESCRIPTION').slice(0,500)}
+ let e={title:read('SUMMARY').replace(/\\([,;])/g,'$1'),category:'Schedule',source:'Calendar import',url:safeUrl(read('URL')),tags:courseCodes(read('SUMMARY')),date:a.date,start:a.time,end:b?.time||'',location:read('LOCATION'),detail:read('DESCRIPTION').slice(0,500)||read('LOCATION')}
+ if(read('UID'))e.providerId='ICS:'+read('UID').slice(0,700)+':'+read('RECURRENCE-ID').slice(0,80)
  if(validateEntry(e))skipped++;else out.push(e)
  }
  return {out,skipped}
@@ -103,6 +121,6 @@ export function prepareImport(e){
  return e
 }
 export function courseList(records,custom=[]){
- const subjects=[...new Set([...custom,...records.filter(e=>e.category==='Academic').flatMap(e=>e.tags.filter(t=>!['deadline','assignment','exam','homework'].includes(t.toLowerCase())))])]
- return subjects.filter(Boolean).map(name=>({name,items:records.filter(e=>!e.done&&[e.title,e.detail,...e.tags].some(s=>s.toLowerCase().includes(name.toLowerCase()))).sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999'))}))
+ const subjects=[...new Set([...custom,...records.flatMap(e=>courseCodes([e.title,...e.tags].join(' '))),...records.filter(e=>e.category==='Academic').flatMap(e=>e.tags.filter(t=>!['deadline','assignment','exam','homework'].includes(t.toLowerCase())))])]
+ return subjects.filter(Boolean).map(name=>({name,items:records.filter(e=>!e.done&&(courseCodes(e.title).includes(name)||[e.title,e.detail,...e.tags].some(s=>s.toLowerCase().includes(name.toLowerCase())))).sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999'))}))
 }

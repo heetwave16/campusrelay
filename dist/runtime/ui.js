@@ -63,7 +63,7 @@ export const API_KEY_PROVIDERS = [
     name: "Google AI Studio",
     keyUrl: "https://aistudio.google.com/apikey",
     router: "https://generativelanguage.googleapis.com/v1beta/openai",
-    model: "models/gemini-3.8-flash",
+    model: "gemini-2.5-flash",
     // AI Studio now creates "AQ." keys; keys made earlier start with "AIza".
     keyPrefixes: ["AIza", "AQ."],
     accessNote: "Free tier",
@@ -90,7 +90,7 @@ export const API_KEY_PROVIDERS = [
     name: "OpenAI",
     keyUrl: "https://platform.openai.com/api-keys",
     router: "https://api.openai.com/v1",
-    model: "gpt-5.5",
+    model: "gpt-4.1-mini",
     keyPrefixes: ["sk-proj-", "sk-svcacct-"],
     accessNote: "Billing may be required",
   },
@@ -377,6 +377,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
         <a href="${API_KEY_HELP_URL}" target="_blank" rel="noopener noreferrer">What is an API key and how do I get one? <span aria-hidden="true">↗</span></a>
         <p>Choose a provider below and create a key. Its recommended settings will be filled in for you.</p>
         <div class="ns-key-providers">${providerLinksHtml}</div>
+        <button type="button" id="ns-local-model">Use local Ollama · no key</button>
         <div class="ns-hint">Free tiers have usage limits and may vary by region. Other providers may require billing.</div>
       </div>
       <label><span>API key <span aria-hidden="true">*</span></span><input id="ns-key" type="password" autocomplete="off" placeholder="Paste your API key" required aria-required="true"></label>
@@ -1411,6 +1412,18 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     }
     if (profileEl.value && selectedProfile?.key !== keyEl.value.trim()) profileEl.value = "";
     refreshKeyHelp();
+    refreshHint();
+  });
+  root.querySelector('#ns-local-model')?.addEventListener('click',()=>{
+    profileEl.value = '';
+    formProvider = null;
+    // Ollama's OpenAI client convention uses a non-secret local identifier.
+    keyEl.value = 'ollama';
+    routerEl.value = 'http://localhost:11434/v1';
+    modelEl.value = 'qwen3:8b';
+    profileNameEl.value = 'Local Ollama';
+    root.querySelector('.ns-settings-advanced').open = true;
+    setProfileHint('Enter an installed tool-calling model, then Save and start. No paid API key required.');
     refreshHint();
   });
   routerEl.addEventListener("input", refreshHint);

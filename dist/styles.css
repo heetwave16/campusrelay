@@ -563,3 +563,8 @@ body{background:var(--ink)}
 .nextPlan{display:flex;gap:6px 16px;align-items:center;flex-wrap:wrap;margin-top:18px;padding:12px 0;border-block:var(--rule)}
 .nextPlan .kicker{color:var(--press)}.nextPlan .title{flex:1 1 180px;min-width:0;font-size:15px}
 .nextPlan .jump{font-size:13px}
+#pulse .dayLine{display:flex;align-items:baseline;gap:14px;text-align:left;width:100%;padding:10px 0;border-bottom:var(--rule);font-size:14px}
+.dayLine time{flex:none;font:12px var(--mono);color:var(--press)}.dayLine span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dayLine:hover span{text-decoration:underline}
+#pulse>.panel:has(.dayLine){max-height:48dvh;overflow:auto}
+#modal code{overflow-wrap:anywhere}#connector{margin-bottom:20px}

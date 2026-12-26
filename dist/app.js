@@ -1,6 +1,7 @@
-import {activity,relayMessages,ingestRelay} from './live.js'
+import {parseUpload,parseText} from './ingest.js'
+import {activity} from './live.js'
 import {mountTelemetry} from './telemetry.js'
-import {store,prefs,persist,visible,day} from './board.js'
+import {canUndoAgent,undoAgent,store,prefs,persist,visible,day} from './board.js'
 import {courseList,prepareImport,calendarText,extractNotice,validateEntry,cleanEntry,slots,shift,personalBrief,parseCalendar,minutes,clock,safeUrl} from './core.js'
 import {CATEGORIES} from './data.js'
 const $=id=>document.getElementById(id)
@@ -50,7 +51,7 @@ function planner(){
  const list=visible().filter(e=>store.plan.includes(e.id)&&e.date===date&&!e.done).sort((a,b)=>a.start.localeCompare(b.start))
  const controls=`<div class="weekNav">${btn('today','Today')}<button class="iconbtn" data-do="week" data-id="-7" aria-label="Previous week">${icon(8)}</button><button class="iconbtn" data-do="week" data-id="7" aria-label="Next week">${icon(9)}</button></div>`
  const week=days.map(d=>`<button data-do="day" data-id="${d}" aria-pressed="${date===d}" aria-label="${dateText(d,{weekday:'long',day:'numeric',month:'long'})}" class="${date===d?'active':''}">${dateText(d,{weekday:'short'})}<b>${Number(d.slice(-2))}</b></button>`).join('')
- const agenda=list.length?rows(list,'',true):`<div class="free">${icon(10)}No plans for ${date===day?'today':dateText(date)}</div>`
+ const agenda=list.length?page===0?list.map(e=>`<button class="dayLine" data-do="detail" data-id="${esc(e.id)}"><time>${e.start||'All day'}</time><span>${esc(e.title)}</span></button>`).join(''):rows(list,'',true):`<div class="free">${icon(10)}No plans for ${date===day?'today':dateText(date)}</div>`
  return panel(dateText(date,{month:'long',year:'numeric'}),`<div class="days">${week}</div>${agenda}<div class="foot schedule"><button class="soft" data-do="schedule" data-id="${date}">${icon(11)} Schedule an item</button>${store.plan.length?btn('export','Export calendar'):''}</div>`,controls)
 }
 // Only the calendar changes on date navigation. Keep the rail, feed and search DOM in place.
@@ -206,7 +207,7 @@ function setupPanel(){
   [5,'Ask agents','Check deadlines and find free time.']
  ]
  const links=actions.map(([i,title,detail])=>`<button data-do="${i===2?'file':'page'}" data-id="${i}"><span class="badgeIcon">${icon(i)}</span><span><strong>${title}</strong><small>${detail}</small></span>${icon(14)}</button>`).join('')
- return panel('Set up your workspace',`<div class="shortcuts">${links}</div><input hidden type="file" id="file" accept=".ics">`)
+ return panel('Set up your workspace',`<div class="shortcuts">${links}</div><input hidden type="file" id="file" accept=".ics,.json,.eml,.txt,.md">`)
 }
 function emptyState(i,title,info,action=''){
  return '<div class="emptyState"><span class="badgeIcon">'+icon(i)+'</span><h3>'+esc(title)+'</h3><p>'+esc(info)+'</p>'+action+'</div>'
@@ -224,58 +225,18 @@ const providers=[
 const providerNames={Gmail:'Gmail',Calendar:'Google Calendar',Classroom:'Google Classroom',Drive:'Google Drive',Slack:'Slack',Outlook:'Outlook',OutlookCalendar:'Outlook Calendar',GitHub:'GitHub'}
 let providerState=[],syncing='',statusSerial=0
 const localService=()=>typeof location!=='undefined'&&(location.protocol==='https:'||['127.0.0.1','localhost'].includes(location.hostname))
-let relaying=false
 const verified=new Set()
-const relaySources=['Calendar','Gmail','Slack']
-const isRelay=e=>e.providerId?.startsWith('local-relay:')
+const primarySources=['Calendar','Gmail','Slack']
 function statusPill(id,state,waiting=false){
  const live=state?.configured&&verified.has(id)
- const simulated=relaySources.includes(id)&&(relaying||visible().some(e=>isRelay(e)&&e.providerId.endsWith(':'+id)))
- const label=waiting?'Checking setup':live?'Live':state?.configured?'Configured':id==='Slack'?'Awaiting token':state?.oauth||relaySources.includes(id)?'Awaiting OAuth':'Setup required'
- return `<span class="pill${live?' online':''}">${label}</span>${simulated?'<span class="pill local">Local Relay Active</span>':''}`
+ const label=waiting?'Checking setup':live?'Live':state?.configured?'Configured':id==='Slack'?'Awaiting token':state?.oauth||primarySources.includes(id)?'Awaiting OAuth':'Setup required'
+ return `<span class="pill${live?' online':''}">${label}</span>`
 }
-function updateRelayUI(){
- const button=$('telemetry')?.querySelector?.('[data-do="relayInfo"]')
- if(button){
-  button.disabled=relaying
-  button.textContent=relaying?'Local Relay Active':visible().some(isRelay)?'Manage local relay':'Simulate Live Campus Stream'
- }
+function updateProviderPills(){
  if(page===6)for(const el of $('providerGrid').querySelectorAll?.('[data-provider]')||[]){
   const id=el.dataset.provider
   el.innerHTML=statusPill(id,providerState.find(x=>x.id===id))
  }
-}
-function relayInfo(){
- const count=visible().filter(isRelay).length
- show('Simulate Live Campus Stream',`<p>Stream four private records into your inbox and plan: a calendar review, an overlapping Slack room change, a professor’s deadline and an Opportunity Board workshop.</p>
- <p>Uses the local planner and ranking rules. No account, model or network request. These records stay on this device and are included in exports.</p>
- ${count?`<p>${count} relay records saved. Replaying skips existing arrivals for today.</p>`:''}
- <div class="foot">${btn('relayRun','Start local relay','','solid')}${count?btn('relayRemove','Remove relay records','','line danger'):''}${btn('close','Cancel')}</div>`)
-}
-async function runRelay(){
- if(relaying)return
- relaying=true
- modal.close()
- const today=day,slot=suggestedSlot(brief())
- const messages=relayMessages(today,slot)
- page=0;date=slot?.date||shift(today,1);render();openWorkspace();updateRelayUI()
- let count=0
- try{
-  for(const event of messages){
-   // Pace incoming messages only. Computation and publication are synchronous.
-   await new Promise(resolve=>setTimeout(resolve,1200))
-   activity.report(event.channel==='Calendar'?'Parsing local calendar…':`Extracting ${event.channel} notice…`)
-   const entry=ingestRelay(store,event,today)
-   if(!entry){activity.report('Duplicate arrival skipped');continue}
-   count++
-   activity.report(`${event.channel} · ${entry.category} added`)
-   persist()
-  }
-  const result=count?`${count} local arrivals · ${brief().clashes.length} overlaps`:'Today’s arrivals are already saved'
-  activity.report(result);toast(result)
- }catch{
-  activity.report('Relay interrupted');toast('Relay stopped. Review saved arrivals in your inbox.')
- }finally{relaying=false;updateRelayUI()}
 }
 function sourceGrid(waiting=false){
  return providers.map(([id,description])=>{
@@ -304,14 +265,52 @@ async function checkSources(){
  }
  el.innerHTML=sourceGrid()
 }
+async function fetchPreview(data,button){
+ const container=$('inside'),form=button.closest('form')
+ button.disabled=true
+ const original=button.textContent
+ button.textContent='Fetching…'
+ try{
+  if(location.origin!=='http://127.0.0.1:8787')throw Error('Run the private server and open http://127.0.0.1:8787 for this connector.')
+  const response=await fetch('/sync/preview',{method:'POST',headers:{'Content-Type':'application/json','X-CampusRelay':'review'},body:JSON.stringify({...data,today:day,zone:Intl.DateTimeFormat().resolvedOptions().timeZone}),signal:AbortSignal.timeout(40000)})
+  const result=await response.json()
+  if(!response.ok)throw Error(result.error)
+  if(!button.isConnected)return
+  review(result.out,result.skipped,result.truncated,true,data.kind==='Calendar')
+ }catch(error){
+  if(button.isConnected){const alert=form?.querySelector('[role=alert]')||container.querySelector('#error');if(alert)alert.textContent=error.message;else toast(error.message)}
+ }finally{button.disabled=false;button.textContent=original}
+}
 function setup(id){
  const item=providers.find(p=>p[0]===id)
  if(!item)return
- show('Set up '+providerNames[id],'<p>This site has no sign-in configured for this source. Ask the host to enable it or use a private server on your own computer. Keep credentials out of notices and chat.</p><ol><li>Grant read access for '+esc(item[3])+'.</li><li>Set <code>'+esc(item[2])+'</code> in the server environment.</li><li>Start <code>node server.mjs</code> from the campusrelay folder. Visit <code>http://127.0.0.1:8787</code> and open Sources.</li></ol><p>Browser data is stored separately for each site. Export your notices before switching.</p>'+btn('close','Got it','','solid'))
+ const provider=id.startsWith('Outlook')?'MICROSOFT':id==='GitHub'?'GITHUB':'GOOGLE'
+ const fields={Calendar:'<label>Direct .ics URL (HTTPS or webcal)<input type="password" name="url" required autocomplete="off"></label>',Slack:'<label>Slack bot or user token<input name="token" type="password" autocomplete="off" required></label><label>Channel ID<input required name="channel"></label>',GitHub:'<label>GitHub username<input name="username"></label><label>Repository (owner/repo)<input name="repo"></label><label>Personal access token (optional)<input type="password" name="token" autocomplete="off"></label><small>Use a username for assignments and review requests, a repository for open items, or a token for your own assignments.</small>'}[id]
+ const guide=id==='Slack'?'Set SLACK_TOKEN and SLACK_CHANNEL in .env. Invite the app to the channel. Incoming webhooks cannot read history.':`Set ${provider}_CLIENT_ID and ${provider}_CLIENT_SECRET in .env. Register this redirect URI:<br><code>http://127.0.0.1:8787/auth/callback/${id}</code>`
+ show('Set up '+providerNames[id],(fields?`<form id="connector">${fields}<p>One-time fetch. Credentials and calendar links are not stored. Re-enter to refresh.</p><p role="alert"></p><button class="solid">Fetch for review</button></form>`:'')+`<h3>1-Minute Setup Guide</h3><ol><li>Enable read access: ${esc(item[3])}.</li><li>${guide}</li><li>Restart with <code>node --env-file=.env server.mjs</code>. Open Sources at http://127.0.0.1:8787, refresh and connect.</li></ol>`+btn('close','Done'))
+ if(fields)$('connector').onsubmit=ev=>{ev.preventDefault();fetchPreview({kind:id,...Object.fromEntries(new FormData(ev.target))},ev.submitter)}
+}
+async function upload(file){
+ if(!file)return
+ try{
+  if(file.size>2000000)throw Error()
+  const result=parseUpload(file.name,await file.text())
+  const calendar=/\.ics$/i.test(file.name)
+  review(result.out,result.skipped,false,calendar,calendar)
+ }catch{toast('Choose a readable ICS, JSON array, EML, TXT or MD file up to 2 MB.')}
+}
+function reviewBlock(id){
+ const [date,start,end,key]=id.split('|')
+ show('Review study block',`<p>${relative(date)} · ${start} – ${end}</p><label>Duration<select id="duration">${[25,45,90].map(n=>`<option ${n===45?'selected':''} value="${n}">${n} min</option>`).join('')}</select></label><p id="blockRange"></p><div class="foot">${btn('lock','Accept & lock into plan',id,'solid')}${btn('blockExport','Export .ics',id)}${btn('customBlock','Custom time',id)}</div>`)
+ $('duration').onchange=()=>{$('blockRange').textContent=start+' – '+clock(minutes(start)+Number($('duration').value))}
+}
+function resolveConflict(id){
+ const [a,b]=id.split('|').map(get)
+ show('Resolve overlap',`<p>Keep ${esc(a.title)} and move ${esc(b.title)} to the next free time, or make either item notes-only. Changes affect only your local plan.</p>${btn('reschedule','Find & move to next slot',b.id,'solid')}`+[a,b].map(item=>row(item)+`<div class="foot">${btn('async','Notes only · keep date',item.id)}${btn('edit','Custom time',item.id)}</div>`).join(''))
 }
 function sourcesPage(){
- return panel('Account connections','<p role="status" id="syncStatus">Checking local connections…</p><div id="providerGrid" class="providerGrid"></div>',btn('refresh','Refresh'))+
- '<div class="columns">'+panel('Import notices','<p>Choose an iCalendar file, Slack JSON export or downloaded notices. Review up to 200 items from files under 2 MB. Recurring or unsupported events may be skipped.</p><div class="foot">'+btn('file','Choose file','','soft')+'<input hidden type="file" id="file" accept=".ics,.json">'+btn('import','Paste a message')+'</div>')+
+ return panel('Direct connections',`<div class="foot">${btn('setup','Calendar URL','Calendar')}${btn('setup','GitHub search','GitHub')}${btn('setup','Slack channel','Slack')}</div>`)+panel('Account connections','<p role="status" id="syncStatus">Checking local connections…</p><div id="providerGrid" class="providerGrid"></div>',btn('refresh','Refresh'))+
+ '<div class="columns">'+panel('Import notices','<p>Drop an ICS, Slack JSON, EML, TXT or Markdown file here, or choose a file. Review up to 200 items from files under 2 MB. Recurring or unsupported events may be skipped.</p><div class="foot">'+btn('file','Choose file','','soft')+'<input hidden type="file" id="file" accept=".ics,.json,.eml,.txt,.md">'+btn('import','Paste a message')+'</div>')+
  panel('Export your data','<p>Downloads include private records. Keep them in a safe place. Exported notices do not include your preferences or plan membership.</p><div class="foot">'+btn('backup','Download notices')+btn('export','Export calendar')+'</div>')+'</div>'
 }
 function render(b=brief(),pick=suggestedSlot(b)){
@@ -350,8 +349,8 @@ function render(b=brief(),pick=suggestedSlot(b)){
  if(page===2)body+='<div class="columns"><div>'+conflictsHTML(b)+planner()+focus(b)+'</div><div>'+panel('Coming up',b.timeline.length?rows(b.timeline):emptyState(2,'No upcoming commitments','Use Add to plan on a dated notice or schedule a new one.',btn('schedule','Schedule an item',date,'soft')))+'</div></div>'
  if(page===3||page===4){
  const category=page===3?'Opportunity':'Resource',items=b.ranked.filter(e=>e.category===category)
- let board=''
- if(page===3&&typeof peerURL!=='undefined'&&safeUrl(peerURL))board=link(new URL(peerURL).origin,'Opportunity board')
+ let board=btn('publicFeed','Fetch public issues')+link('https://github.com/issues?q=is%3Aopen+is%3Aissue+label%3A%22good+first+issue%22','Live GitHub opportunities')
+ if(page===3&&typeof peerURL!=='undefined'&&safeUrl(peerURL))board+=link(new URL(peerURL).origin,'Opportunity board')
  body+=panel(page===3?'Your matches':'Resource shelf','<div class="foot">'+board+btn('category',page===3?'Add opportunity':'Add resource',category,'soft')+'</div>'+(items.length?rows(items):emptyState(page,page===3?'No active opportunities':'No saved resources',page===3?'Import announcements or save an opportunity with a deadline.':'Add a link and tag the course to find it later.',btn('page','Open sources','6'))),btn('settings','Interests','','jump'))
  }
  if(page===7){
@@ -364,36 +363,26 @@ function render(b=brief(),pick=suggestedSlot(b)){
  if(page===5)body+=panel('Quick answers on this device','<p>These checks include private items and run without contacting a model provider.</p><div class="foot">'+['Conflicts','Next deadlines','Free time','Opportunities'].map(x=>btn('answer',x,x,'soft')).join('')+'</div><div id="answer" aria-live="polite"></div>')
  if(page===6)body+=sourcesPage()
  $('assistant').hidden=page!==5
- $('screen').innerHTML=body
+ $('screen').innerHTML=(canUndoAgent()?btn('undoAgent','Undo last agent change','','soft'):'')+body
  animateView()
  if(page===6)checkSources()
  if(page===7)$('courseAdd').onsubmit=ev=>{ev.preventDefault();let name=new FormData(ev.target).get('course').trim();if(!name)return;subject=name;prefs.courses=[...new Set([...(prefs.courses||[]),name])];change()}
  if(page===1)$('query').oninput=e=>{q=e.target.value;$('listing').innerHTML=inbox()}
- if(page===6||(page===0&&!list.length&&!prefs.courses.length))$('file').onchange=async e=>{
- const f=e.target.files[0]
- if(!f)return
- e.target.value=''
- try{
- if(f.size>2e6)throw Error()
- const text=await f.text()
- if(/\.ics$/i.test(f.name)){
- activity.report('Parsing calendar…');const result=parseCalendar(text);review(result.out,result.skipped)
- }else{
- const records=JSON.parse(text)
- if(!Array.isArray(records))throw Error()
- review(records.slice(0,200).map(x=>typeof x?.text==='string'?{...extractNotice(x.text,new Date(+x.ts*1000||Date.now())),source:'Slack export'}:x),Math.max(0,records.length-200))
- }
- }catch{toast('Could not read file. Use an ICS or JSON array up to 2 MB.')}
+ if(page===6||(page===0&&!list.length&&!prefs.courses.length)){
+ const file=$('file')
+ file.onchange=()=>{upload(file.files[0]);file.value=''}
+ const drop=file.closest?.('.panel')
+ if(drop){drop.ondragover=event=>event.preventDefault();drop.ondrop=event=>{event.preventDefault();upload(event.dataTransfer.files[0])}}
  }
 }
 function edit(e={},isEdit=false){
  draft=isEdit?e.id:null
  const field=(name,label,type='text')=>'<label>'+label+'<input name="'+name+'" type="'+type+'" value="'+esc(e[name])+'"></label>'
- show(isEdit?'Edit notice':'Add a notice','<form id="edit">'+(!isEdit?'<label>Paste a message<textarea id="raw" rows="3" maxlength="3000" placeholder="Paste a notice from your class, club or department"></textarea></label>'+btn('extract','Extract details','','soft')+'<small>Review relative dates and supply missing end times.</small>':'')+field('title','Title')+'<label>Category<select name="category">'+CATEGORIES.map(c=>'<option '+(c===e.category?'selected':'')+'>'+c+'</option>').join('')+'</select></label>'+field('source','Source')+field('url','Source link','url')+field('date','Date','date')+'<div class="group">'+field('start','Start','time')+field('end','End','time')+'</div><label>Details<textarea name="detail" rows="3">'+esc(e.detail)+'</textarea></label>'+field('tags','Tags, comma separated')+'<label><input type="checkbox" name="shared" '+(e.shared?'checked':'')+'> Allow my AI provider to read this record</label><label><input type="checkbox" name="planned" '+(store.plan.includes(e.id)||e.planned?'checked':'')+'> Include in my plan</label><p id="error" role="alert"></p><button class="solid">Save notice</button></form>')
+ show(isEdit?'Edit notice':'Add a notice','<form id="edit">'+(!isEdit?'<label>Paste a message<textarea id="raw" rows="3" maxlength="30000" placeholder="Paste a notice from your class, club or department"></textarea></label>'+btn('extract','Extract details','','soft')+btn('gemini','Send to Gemini for extraction')+'<small>Review relative dates and supply missing end times.</small>':'')+field('title','Title')+'<label>Category<select name="category">'+CATEGORIES.map(c=>'<option '+(c===e.category?'selected':'')+'>'+c+'</option>').join('')+'</select></label>'+field('location','Location')+field('source','Source')+field('url','Source link','url')+field('date','Date','date')+'<div class="group">'+field('start','Start','time')+field('end','End','time')+'</div><label>Details<textarea name="detail" rows="3">'+esc(e.detail)+'</textarea></label>'+field('tags','Tags, comma separated')+'<label><input type="checkbox" name="shared" '+(e.shared?'checked':'')+'> Allow my AI provider to read this record</label><label><input type="checkbox" name="planned" '+(store.plan.includes(e.id)||e.planned?'checked':'')+'> Include in my plan</label><p id="error" role="alert"></p><button class="solid">Save notice</button></form>')
  $('edit').onsubmit=ev=>{ev.preventDefault();let obj=Object.fromEntries(new FormData(ev.target));obj.tags=obj.tags.split(',').map(x=>x.trim()).filter(Boolean);let err=validateEntry(obj)||(obj.planned&&!obj.date?'Choose a date for your plan.':'');if(err){$('error').textContent=err;return}
  let rec=draft?get(draft):store.add(obj).entry;if(!rec){$('error').textContent='Unable to store this notice. Check your browser permissions and try again.';return}Object.assign(rec,cleanEntry(obj,rec.id),{shared:!!obj.shared,added:rec.added||Date.now()});if(obj.planned)store.save(rec.id,store.version);else store.remove(rec.id);modal.close();change();toast('Saved to inbox')}
 }
-function review(list,skipped=0,truncated=false,live=false){
+function review(list,skipped=0,truncated=false,live=false,planDates=false){
  const fingerprint=e=>JSON.stringify([e.title,e.date,e.start,e.source])
  const seen=new Set(store.entries.map(fingerprint)),ids=new Set()
  batch=[]
@@ -415,8 +404,8 @@ function review(list,skipped=0,truncated=false,live=false){
  }
  activity.report(`${batch.length} imports ready for review`)
  const updates=batch.filter(x=>x.previous).length
- const info=e=>esc([e.source,e.date,e.start,e.end].filter(Boolean).join(' · '))
- show('Review imports','<p>'+ (batch.length-updates)+' new · '+updates+' changed · '+skipped+' skipped or unchanged. '+(truncated?'The provider returned a limited set. ':'')+'Imported items are private.</p>'+(updates?'<p>Check each update to replace the saved details, including local edits. AI access will reset to private.</p>':'')+
+ const info=e=>esc([e.source,e.date,e.start,e.end,e.location,...e.tags].filter(Boolean).join(' · '))
+ show('Review imports',(planDates?'<label><input type="checkbox" id="planDates" checked> Add selected dates to my plan</label>':'')+'<p>'+  (batch.length-updates)+' new · '+updates+' changed · '+skipped+' skipped or unchanged. '+(truncated?'The provider returned a limited set. ':'')+'Imported items are private.</p>'+(updates?'<p>Check each update to replace the saved details, including local edits. AI access will reset to private.</p>':'')+
  batch.map(({record:e,previous,warning},i)=>'<div class="review"><label><input type="checkbox" '+(previous?'':'checked')+' name="batch" value="'+i+'"> '+(previous?'Update · ':'')+esc(e.title)+'<small>'+info(e)+'</small></label>'+(warning?'<p>'+esc(warning)+'</p>':'')+'<details><summary>Review details</summary>'+(previous?'<p>Previously saved · '+esc(previous.title)+' · '+info(previous)+'</p><p class="details">'+esc(previous.detail)+'</p>':'')+'<p class="details">'+esc(e.detail)+'</p>'+link(e.url,'Original source')+'</details></div>').join('')+(batch.length?'<div class="foot">'+btn('select','Select new','new')+btn('select','Clear selection')+'</div><div class="sticky">'+btn('accept','Import selected','','solid')+'</div>':btn('close','Done')))
 }
 function download(name,text,type){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
@@ -425,15 +414,34 @@ document.addEventListener('click',async event=>{
  if(target.closest?.('#agent-app'))return
  const {do:action,id}=target.dataset,e=get(id)
  switch(action){
- case 'relayInfo':if(!relaying)relayInfo();break
- case 'relayRun':await runRelay();break
- case 'relayRemove':show('Remove all relay records?', '<p>This also removes your edits to these records. Personal notices and other imports stay in place.</p>'+btn('relayConfirm','Remove records','','line danger')+btn('close','Cancel'));break
- case 'relayConfirm':{
-  if(relaying)break
-  const ids=new Set(visible().filter(isRelay).map(item=>item.id))
-  store.entries=visible().filter(item=>!ids.has(item.id))
-  store.plan=store.plan.filter(key=>!ids.has(key))
-  modal.close();change();toast('Relay records removed');break
+ case 'undoAgent':undoAgent();break
+ case 'reset':show('Reset workspace data?', '<p>Delete all notices, courses, preferences and plans on this device? This cannot be undone. Connected accounts and AI settings are separate.</p>'+btn('confirmReset','Delete workspace data','','line danger')+btn('close','Cancel'));break
+ case 'confirmReset':{
+  store.entries=[];store.plan=[];prefs.interests=[];prefs.courses=[];subject=q='';date=day;page=0;filter='All';modal.close();change();break
+ }
+ case 'async':e.start=e.end='';e.tags=['Notes only',...e.tags].slice(0,8);modal.close();change();break
+ case 'reschedule':{
+  const length=minutes(e.end)-minutes(e.start),busy=brief().timeline.filter(item=>item.id!==id)
+  let next
+  for(let offset=0;offset<30&&!next;offset++)next=slots(busy,shift(e.date,offset),length,offset?540:Math.max(minutes(e.start),e.date===day?minutes(new Date().toTimeString().slice(0,5)):0))[0]
+  if(!next)return toast('No free slot in 30 days. Choose a custom time.')
+  Object.assign(e,next);date=e.date;modal.close();change();toast('Moved to '+relative(date)+' · '+e.start);break
+ }
+ case 'blockExport':case 'lock':case 'customBlock':{
+  const [when,start,,key]=id.split('|'),end=clock(minutes(start)+Number($('duration').value))
+  const record={title:'Study · '+(get(key)?.title||'Focus session'),date:when,start,end,category:'Schedule',source:'Personal planner',detail:'',planned:true}
+  if(action==='customBlock'){edit(record);break}
+  if(validateEntry(record)||brief().timeline.some(item=>item.date===when&&item.start&&item.end>start&&item.start<end)){$('blockRange').textContent='Time unavailable. Shorten the block or choose a custom time.';break}
+  if(action==='blockExport'){download('Study.ics',calendarText([{...record,id:crypto.randomUUID()}]),'text/calendar');break}
+  const result=store.add(record)
+  if(result.ok){result.entry.added=Date.now();store.save(result.entry.id,store.version);date=when;modal.close();persist();toast('Study block scheduled')}
+  break
+ }
+ case 'publicFeed':await fetchPreview({kind:'Opportunities'},target);break
+ case 'gemini':{
+  const text=$('raw').value.trim()
+  if(!text){$('error').textContent='Paste a notice first.';break}
+  await fetchPreview({kind:'Gemini',text},target);break
  }
  case 'jumpToday':{
   const today=$('pulse').querySelector('[data-do="today"]')
@@ -453,24 +461,24 @@ document.addEventListener('click',async event=>{
  case 'filter':filter=id;render();break
  case 'done':e.done=!e.done;change();toast(e.done?'Completed · Reopen in Inbox › Completed':'Reopened');break
  case 'toggle':if(store.plan.includes(id))store.remove(id);else store.save(id,store.version);modal.close();persist();toast(brief().clashes.length?'Plan updated · Check schedule overlaps':'Plan updated');break
- case 'resolve':{let [a,b]=id.split('|').map(get);show('Choose what to keep','<p>Removing a commitment changes your local plan only. It won’t cancel an event or change the original timetable.</p>'+row(a)+row(b));break}
- case 'focus':{let [date,start,end,key]=id.split('|');edit({title:'Study · '+(get(key)?.title||'Focus session'),date,start,end,category:'Schedule',source:'Personal planner',planned:true});break}
+ case 'resolve':resolveConflict(id);break
+ case 'focus':reviewBlock(id);break
  case 'import':edit();break
- case 'extract':{if(!$('raw').value.trim()){$('error').textContent='Paste a message first.';return}activity.report('Extracting pasted notice…');let r=extractNotice($('raw').value);activity.report(r.category+' · Review extracted details');for(let [k,v] of Object.entries(r))if(k!=='tags'&&(k!=='source'||v)&&$('edit').elements.namedItem(k))$('edit').elements.namedItem(k).value=v;$('error').textContent=r.start&&!r.end?'Only a start time was found. Add an end time or clear both times.':'Review the suggestions and check the source.';break}
- case 'detail':show(e.title,'<p>'+esc(e.source)+' · '+relative(e.date)+' '+esc(e.start)+' '+esc(e.end)+'</p><p class="details">'+esc(e.detail)+'</p><div class="foot">'+link(e.url,'Original source')+(e.id.startsWith('local-')?btn('edit','Edit',id)+btn('delete','Delete',id,'line danger'):'')+(e.date?btn('toggle',store.plan.includes(id)?'Remove from plan':'Add to plan',id):'')+'</div>');break
+ case 'extract':{if(!$('raw').value.trim()){$('error').textContent='Paste a message first.';return}activity.report('Extracting pasted notice…');const parsed=parseText($('raw').value);if(parsed.length>1){review(parsed);break}let r=parsed[0];activity.report((r.kind||r.category)+' · Review extracted details');for(let [k,v] of Object.entries(r))if((k!=='source'||v)&&$('edit').elements.namedItem(k))$('edit').elements.namedItem(k).value=v;$('error').textContent=r.start&&!r.end?'Only a start time was found. Add an end time or clear both times.':(r.warning||r.kind+' · Review the suggestions and check the source.');break}
+ case 'detail':show(e.title,'<p>'+esc(e.source)+' · '+relative(e.date)+' '+esc(e.start)+' '+esc(e.end)+'</p><p class="details">'+esc([e.location,e.detail].filter(Boolean).join(' · '))+'</p><div class="foot">'+link(e.url,'Original source')+(e.id.startsWith('local-')?btn('edit','Edit',id)+btn('delete','Delete',id,'line danger'):'')+(e.date?btn('toggle',store.plan.includes(id)?'Remove from plan':'Add to plan',id):'')+'</div>');break
  case 'edit':edit(e,true);break
  case 'delete':show('Delete this notice?','<p>'+esc(e.title)+' will also be removed from your plan.</p>'+btn('confirmDelete','Delete notice',id,'line danger'));break
  case 'confirmDelete':store.remove(id);store.entries=store.entries.filter(x=>x!==e);modal.close();change();break
  case 'close':batch=[];modal.close();break
- case 'settings':show('Preferences','<label>Interests, separated by commas<input id="interests" value="'+esc(prefs.interests.join(', '))+'"></label><p>These keywords prioritize opportunities and resources on this device.</p>'+btn('prefs','Save preferences','','solid'));break
+ case 'settings':show('Preferences','<label>Interests, separated by commas<input id="interests" value="'+esc(prefs.interests.join(', '))+'"></label><p>These keywords prioritize opportunities and resources on this device.</p>'+btn('prefs','Save preferences','','solid')+btn('reset','Reset workspace data','','line danger'));break
  case 'prefs':prefs.interests=$('interests').value.split(',').map(s=>s.trim()).filter(Boolean).slice(0,20);modal.close();change();break
  case 'select':for(const input of document.querySelectorAll('input[name=batch]'))input.checked=id==='new'&&!batch[+input.value].previous;break
  case 'accept':{
  let n=0
  for(const input of document.querySelectorAll('input[name=batch]:checked')){
  const {record,previous}=batch[+input.value]
- if(previous){Object.assign(previous,cleanEntry(record,previous.id),{shared:false,added:Date.now()});if(!record.date)store.remove(previous.id);n++}
- else{const result=store.add(record);if(result.ok){result.entry.added=Date.now();n++}}
+ if(previous){Object.assign(previous,cleanEntry(record,previous.id),{shared:false,added:Date.now()});if(!record.date)store.remove(previous.id);else if($('planDates')?.checked)store.save(previous.id,store.version);n++}
+ else{const result=store.add(record);if(result.ok){result.entry.added=Date.now();if(record.date&&$('planDates')?.checked)store.save(result.entry.id,store.version);n++}}
  }
  if(!n){$('inside').querySelector('p').textContent='Select at least one new or changed item.';break}
  modal.close();batch=[];page=1;filter='Recent';q='';change();toast(n+' imported');break
@@ -511,9 +519,9 @@ document.addEventListener('click',async event=>{
  verified.add(id);outcome=providerNames[id]+' · '+result.out.length+' fetched'
  if(page!==6||modal.open||status!==$('syncStatus')){toast('Fetch ended. Return to Sources to fetch again.');break}
  status.textContent='Fetched for review'
- review(result.out,result.skipped,result.truncated,true)
+ review(result.out,result.skipped,result.truncated,true,id.includes('Calendar'))
  }catch{status.textContent='Request failed. Check your connection and permissions, then try again.';toast(status.textContent)}
- finally{activity.finish('sync',outcome);syncing='';updateRelayUI();target.disabled=false;target.textContent=disconnect?'Disconnect':'Fetch'}
+ finally{activity.finish('sync',outcome);syncing='';updateProviderPills();target.disabled=false;target.textContent=disconnect?'Disconnect':'Fetch'}
  break
  }
  }
@@ -530,12 +538,12 @@ function refreshWorkspace(){
  activity.report('Checking timetable collisions…')
  const b=brief()
  const count=b.clashes.length
- activity.report(count<overlapCount?`${overlapCount-count} overlap(s) cleared`:`${count} schedule overlaps`)
+ activity.report(count<overlapCount?`${overlapCount-count} overlap(s) cleared`:`${count} schedule overlap${count===1?'':'s'}`)
  overlapCount=count
  activity.report('Recalculating 45m study slot…')
  const pick=suggestedSlot(b)
  activity.report(`${count?count+' overlap'+(count===1?'':'s')+' · ':''}${pick?'45 min free '+relative(pick.date).toLowerCase()+' at '+pick.start:'No 45 min window'}`)
- updateRelayUI()
+ updateProviderPills()
  // Do not interrupt an in-flight connector review or rebuild the agent chat.
  if(page===6){
   const inboxButton=$('nav').querySelector?.('[data-id="1"]')
@@ -636,6 +644,7 @@ function setupTour(){
  function draw(){
   frame=0
   const rect=story.getBoundingClientRect(),vh=window.innerHeight
+  find('.introBar').style.visibility=rect.bottom<=0?'hidden':''
   if(rect.bottom<=0&&lastAct===-1)return
   const y=window.scrollY,hero=clamp(y/Math.max(1,rect.top+y))
   const p=clamp(-rect.top/Math.max(1,rect.height-stage.offsetHeight))
@@ -711,7 +720,7 @@ function setupTour(){
  configure()
 }
 setupTour()
-if($('telemetry')?.querySelector){mountTelemetry($('telemetry'));updateRelayUI()}
+if($('telemetry')?.querySelector)mountTelemetry($('telemetry'))
 if(typeof location!=='undefined'&&location.search){
  const params=new URLSearchParams(location.search)
  const name=params.get('connected')||params.get('authError')

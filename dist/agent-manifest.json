@@ -77,7 +77,9 @@
     "agentTools": [
       "search_campus",
       "read_plan",
-      "save_to_plan"
+      "save_to_plan",
+      "move_commitment",
+      "create_commitment"
     ]
   }
 }
