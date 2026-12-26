@@ -106,7 +106,7 @@ function suggestedSlot(b){
 }
 function orbitPrint(){
  return `<svg class="orbits" aria-hidden="true" viewBox="0 0 160 160" fill="none" stroke="currentColor" stroke-width="1.3">
-     ${Array.from({length:18},(_,i)=>`<ellipse cx="80" cy="80" rx="31" ry="76" transform="rotate(${10*i} 80 80)"/>`).join('')}
+     ${Array.from({length:18},(_,i)=>`<ellipse cx="80" cy="80" rx="31" ry="76" style="--angle:${10*i}deg" transform="rotate(${10*i} 80 80)"/>`).join('')}
      <circle cx="80" cy="80" r="19" fill="var(--accent)" stroke="none"/>
    </svg>`
 }
@@ -150,10 +150,14 @@ function icon(i){
  return `<svg class="glyph" aria-hidden="true" width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="${line}"/>${accent?`<path class="detailStroke" d="${accent}"/>`:''}</svg>`
 }
 // The folded note rests at the end of its route between short passes.
-function flightPrint(){
+const loopPath='M6 157C69 163 159 91 119 76C78 61 94 157 176 101Q201 84 237 51'
+function flightPrint(tour=false){
  return `<svg class="flight" viewBox="0 0 300 180" aria-hidden="true" fill="none">
-   <path class="route" d="M6 157C69 163 159 91 119 76C78 61 94 157 176 101Q201 84 237 51" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="4 6"/>
-   <g transform="translate(262 32) rotate(-12)">
+   ${tour?`<defs><mask id="inkTrail" maskUnits="userSpaceOnUse" x="0" y="0" width="300" height="180">
+     <path class="pen" d="${loopPath}" stroke="white" stroke-width="6" pathLength="100" stroke-dasharray="100 100"/>
+   </mask></defs>`:''}
+   <path class="route" ${tour?'mask="url(#inkTrail)"':''} d="${loopPath}" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="4 6"/>
+   <g class="pilot" transform="translate(262 32) rotate(-12)">
      <g class="note">
        <path d="M-31 -6 33 -19 1 23 -7 6Z" fill="#ff643b" stroke="#b3280c" stroke-linejoin="round"/>
        <path d="M-7 6 -16 20 -15 2 33 -19Z" fill="#fffdf7" stroke="#b3280c" stroke-linejoin="round"/>
@@ -459,10 +463,35 @@ function openWorkspace(instant=false){
  workspace.focus?.({preventScroll:true})
  workspace.scrollIntoView?.({block:'start',behavior:instant||motionPreference?.matches?'instant':'smooth'})
 }
+// Sample the actual Bézier once. The animation engine handles every subsequent frame.
+function prepareFlight(svg){
+ const route=svg?.querySelector?.('.route')
+ if(!route?.getTotalLength||!route.animate)return
+ const length=route.getTotalLength(),frames=[]
+ let angle=0
+ for(let i=0;i<=100;i++){
+  const d=length*i/100
+  const p=route.getPointAtLength(d),q=route.getPointAtLength(d+1)
+  const heading=i===100?-12:Math.atan2(q.y-p.y,q.x-p.x)*180/Math.PI+24
+  // Follow the tangent through the loop without flipping at ±180 degrees.
+  angle+=((heading-angle+900)%360)-180
+  const size=Math.min(1,.25+i/13,.55+Math.abs(i-48)/32)
+  frames.push({transform:`translate(${p.x+i*.25}px,${p.y-i*.19}px) rotate(${angle}deg) scale(${size})`,opacity:Math.min(1,i/6)})
+ }
+ const pilot=svg.querySelector('.pilot'),pen=svg.querySelector('.pen')
+ const timing={duration:2250,delay:450,fill:'backwards',easing:'cubic-bezier(.28,.05,.22,1)'}
+ let animations=[]
+ return active=>{
+  animations.forEach(animation=>animation.cancel())
+  animations=[]
+  if(!active||motionPreference?.matches)return
+  animations=[pilot.animate(frames,timing),pen.animate([{strokeDashoffset:'100'},{strokeDashoffset:'0'}],timing)]
+ }
+}
 function setupTour(){
  const intro=$('intro')
  if(!intro?.querySelector)return
- intro.querySelector('.airmail').innerHTML=flightPrint()
+ intro.querySelector('.airmail').innerHTML=flightPrint(true)
  intro.querySelector('.studyPrint').innerHTML=orbitPrint()
  for(const el of intro.querySelectorAll('[data-print-icon]'))el.innerHTML=icon(+el.dataset.printIcon)
  for(const link of document.querySelectorAll('a[href="#workspace"]')){
@@ -473,14 +502,25 @@ function setupTour(){
   })
  }
  if(!('IntersectionObserver' in window))return
+ const fly=prepareFlight(intro.querySelector('.airmail svg'))
+ motionPreference?.addEventListener('change',()=>fly?.(false))
  const observer=new IntersectionObserver(entries=>{
   for(const {target,isIntersecting} of entries){
+   if(target.classList.contains('opening'))fly?.(isIntersecting)
    target.classList.toggle('onStage',isIntersecting)
-   target.querySelector('.flight,.orbits')?.classList.toggle('inView',isIntersecting)
+   if(!target.classList.contains('chapter'))target.querySelector('.flight,.orbits')?.classList.toggle('inView',isIntersecting)
   }
  },{threshold:0.08})
- intro.querySelectorAll('.opening,.chapter').forEach(section=>observer.observe(section))
+ intro.querySelectorAll('.opening,.chapter,.specimen').forEach(section=>observer.observe(section))
  intro.classList.add('observed')
+ const tracker=new IntersectionObserver(entries=>{
+  for(const {target,isIntersecting} of entries){
+   const link=intro.querySelector(`.introBar a[href="#${target.id}"]`)
+   if(isIntersecting)link.setAttribute('aria-current','location')
+   else link.removeAttribute('aria-current')
+  }
+ },{rootMargin:'-45% 0px -54% 0px'})
+ intro.querySelectorAll('.chapter').forEach(section=>tracker.observe(section))
 }
 setupTour()
 if(typeof location!=='undefined'&&location.search){

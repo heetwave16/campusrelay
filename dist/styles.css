@@ -371,7 +371,13 @@ input:focus-visible,textarea:focus-visible,select:focus-visible{outline-offset:1
 .opening h1{font-size:clamp(70px,min(8.55vw,15.7svh),190px);font-weight:600;line-height:.93;letter-spacing:-.064em;margin:clamp(22px,3.3vh,44px) 0 0 -.038em}
 .opening h1:after{content:none}
 .opening em,.narrative em{font-weight:400;letter-spacing:-.057em}
-.opening h1 span{color:var(--accent)}
+.lineMask,.lineMask>*{display:block}
+.opening .periodMark{color:var(--accent);display:inline-block}
+.skyline:before{content:'';position:absolute;top:3.9%;left:46.875%;width:37.5%;aspect-ratio:1;border-radius:50%;background:#ff4014;transform-origin:50% 100%}
+.skyline img{position:relative}
+.introBar nav a{position:relative}
+.introBar nav a:after{content:'';position:absolute;inset:auto 0 5px;height:2px;background:var(--accent);transform:scaleX(0);transform-origin:left;transition:transform var(--glide)}
+.introBar nav a:is([aria-current],:hover,:focus-visible):after{transform:scaleX(1)}
 .openingText p,.narrative p{font-size:clamp(17px,1.4vw,23px);letter-spacing:-.022em;line-height:1.55;color:#504e48;max-width:36ch;margin:clamp(22px,3.4vh,44px) 0 0}
 .primaryEnter{font-size:16px;gap:22px;background:#ce3212;margin-top:clamp(27px,4.4vh,50px);padding:16px 24px;box-shadow:inset 0 1px 0 #ffffff36,0 2px 4px #80331917}
 .primaryEnter:hover{background:var(--ink)}.primaryEnter svg{width:21px;height:21px}
@@ -434,26 +440,57 @@ input:focus-visible,textarea:focus-visible,select:focus-visible{outline-offset:1
 body{background:#181816}
 #workspace:focus{outline:none}
 @keyframes opening-rise{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
-@keyframes print-in{from{opacity:0;transform:translateY(4%) scale(1.04)}to{opacity:1;transform:none}}
+@keyframes set-type{from{transform:translateY(115%) skewY(4deg)}to{transform:none}}
+@keyframes full-stop{0%{opacity:0;transform:translateY(-.4em)}64%{opacity:1;transform:translateY(0)}80%{transform:translateY(-.06em)}100%{transform:none}}
+@keyframes sunrise{from{transform:scale(.08);opacity:0}25%{opacity:1}to{transform:scale(1)}}
+@keyframes print-in{from{opacity:0;transform:translateY(6%)}to{opacity:1;transform:none}}
+@keyframes set-star{from{transform:rotate(-150deg) scale(.25)}to{transform:none}}
+@keyframes ink-in{from{opacity:0;transform:scaleX(.1)}to{opacity:1;transform:none}}
+@keyframes ticket{from{opacity:0;transform:translate(-10%,42%) rotate(-14deg)}75%{opacity:1;transform:translateY(-3%) rotate(1deg)}to{transform:none}}
+@keyframes unfold{from{transform:rotate(0deg)}}
+@keyframes arrow-pass{45%{transform:translateY(100%);opacity:0}46%{transform:translateY(-100%);opacity:0}100%{transform:none;opacity:1}}
+@keyframes type-exit{to{transform:translateY(-7vh);opacity:0}}
+@keyframes fly-away{to{transform:translate(11vw,-12vh) rotate(12deg);opacity:0}}
 @keyframes distant-campus{to{transform:translateY(10%)}}
 @keyframes dock{from{transform:scale(.91);border-radius:30px;clip-path:inset(0 round 30px)}to{transform:scale(1);border-radius:0;clip-path:inset(0 round 0)}}
 @keyframes signal{0%,14%,100%{transform:translateY(0)}7%{transform:translateY(4px)}}
 @media(prefers-reduced-motion:no-preference){
- .openingText>*,.explore,.airmail{animation:opening-rise 900ms var(--ease-out) backwards}
- .openingText h1{animation-delay:90ms}.openingText p{animation-delay:175ms}.openingText .enter{animation-delay:250ms}
- .explore{animation-delay:420ms}.airmail{animation-delay:610ms}
- .skyline img{transform-origin:bottom right;animation:print-in 1.25s var(--ease-out) 80ms backwards}
+ .openingText>.overline,.openingText p,.openingText>.enter,.explore{animation:opening-rise .85s var(--ease-out) backwards}
+ .openingText .overline svg{animation:set-star 1.1s var(--ease-out) backwards}
+ .opening .lineMask{clip-path:inset(-.08em -.14em -.16em -.14em)}
+ .lineMask>*{animation:set-type 1.05s var(--ease-out) 80ms backwards;transform-origin:left bottom}
+ .lineMask em{animation-delay:205ms}
+ .periodMark{animation:full-stop .58s cubic-bezier(.33,.02,.52,1) .62s backwards}
+ .openingText p{animation-delay:.37s}.openingText>.enter{animation-delay:.46s}.explore{animation-delay:.61s}
+ .skyline img{animation:print-in 1.25s var(--ease-out) backwards}
+ .skyline:before{animation:sunrise 1.65s cubic-bezier(.2,.65,.16,1) .15s backwards}
  .opening.onStage .explore svg{animation:signal 4s ease-in-out 2s infinite}
- .enter:hover svg,.nextStep:hover svg{transform:translateY(3px)}.enter:active{transform:scale(.98)}
- .observed .narrative>*,.observed .specimen>*{transition:opacity .6s ease,transform .85s var(--ease-out)}
- .observed .chapter:not(.onStage) .narrative>*{opacity:0;transform:translateY(18px)}
- .observed .chapter:not(.onStage) .specimen>*{opacity:0;transform:translateY(40px) scale(.94)}
- .observed .chapter.onStage .narrative h2,.onStage .postcard:nth-child(2){transition-delay:65ms}
- .observed .chapter.onStage .narrative p,.onStage .postcard:first-child{transition-delay:130ms}
- .observed .chapter.onStage .narrative a,.onStage .timeSlip{transition-delay:195ms}
+ .airmail .flight.inView .route,.airmail .flight.inView .note{animation-delay:2.8s}
+ .enter:hover svg,.nextStep:hover svg{animation:arrow-pass .5s cubic-bezier(.3,.1,.2,1)}
+ .enter:active{transform:scale(.98)}
+ .observed .narrative>*,.observed .specimen>*{transition:opacity .6s ease,transform .9s var(--ease-out)}
+ .observed .chapter:not(.onStage):not(:focus-within) .narrative>*{opacity:0;transform:translateY(24px)}
+ .observed .chapter.onStage .narrative h2{transition-delay:65ms}
+ .observed .chapter.onStage .narrative p{transition-delay:130ms}
+ .observed .chapter.onStage .narrative a{transition-delay:195ms}
+ .observed .specimen:not(.onStage)>*{opacity:0}
+ .observed .specimen:not(.onStage) .postcard:first-child{transform:translate(-40%,38%) rotate(-16deg)}
+ .observed .specimen:not(.onStage) .postcard:nth-child(2){transform:translate(28%,62%) rotate(-8deg)}
+ .observed .specimen:not(.onStage) .postcard:last-child{transform:translate(15%,-59%) rotate(9deg)}
+ .specimen.onStage .postcard:first-child{transition-delay:.16s}
+ .observed .specimen:not(.onStage) .printDay{transform:perspective(850px) rotateX(16deg) translateY(45px)}
+ .specimen.onStage .period strong{transform-origin:left;animation:ink-in .6s var(--ease-out) .32s backwards}
+ .specimen.onStage .period+.period strong{animation:ticket .65s var(--ease-out) .62s backwards}
+ .specimen.onStage .printDay .sampleLabel:last-child{animation:opening-rise .45s var(--ease-out) 1s backwards}
+ .specimen.onStage .studyPrint .orbits ellipse{transform-origin:80px 80px;transform:rotate(var(--angle));animation:unfold 1.55s cubic-bezier(.15,.68,.14,1) backwards}
+ .specimen.onStage .timeSlip{animation:ticket .92s cubic-bezier(.2,.78,.25,1) .42s backwards}
  .observed .specimen:hover .postcard:first-child,.specimen:hover .printDay,.specimen:hover .timeSlip{transform:translateY(-6px) scale(1.03)}
+ .observed .specimen:hover .postcard:nth-child(2){transform:translateY(-9%) rotate(-3deg)}
+ .observed .specimen:hover .postcard:last-child{transform:translateY(9%) rotate(2deg)}
  @supports(animation-timeline:view()){
   .opening{view-timeline-name:--cover-exit}
+  .openingText{animation:type-exit linear both;animation-timeline:--cover-exit;animation-range:exit 5% exit 75%}
+  .airmail{animation:fly-away linear both;animation-timeline:--cover-exit;animation-range:exit 0% exit 48%}
   .skyline{animation:distant-campus linear both;animation-timeline:--cover-exit;animation-range:exit 0% exit 100%}
   #workspace{transform-origin:50% 0;animation:dock linear backwards;animation-timeline:view();animation-range:entry 0% entry 97%}
  }
