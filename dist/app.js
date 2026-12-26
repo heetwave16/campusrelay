@@ -81,9 +81,15 @@ function reveal(el,x=0,y=10,scale=1,delay=0){
   {opacity:1,transform:'translate(0,0) scale(1)'}
  ],{duration:320,delay,easing:'cubic-bezier(.16,1,.3,1)',fill:'backwards'})
 }
+// Run ambient motion only where the art is visible. Rebind when render replaces the screen.
+const artObserver=typeof IntersectionObserver==='undefined'?null:new IntersectionObserver(entries=>{
+ for(const entry of entries)entry.target.classList.toggle('inView',entry.isIntersecting)
+})
 let lastPage
 function animateView(){
  const screen=$('screen')
+ artObserver?.disconnect()
+ if(artObserver)screen.querySelectorAll('.flight,.orbits').forEach(el=>artObserver.observe(el))
  if(page!==lastPage){
   lastPage=page
   if(!screen.querySelector||motionPreference?.matches)return
@@ -140,10 +146,28 @@ function icon(i){
  const [line,accent]=glyphs[i]
  return `<svg class="glyph" aria-hidden="true" width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="${line}"/>${accent?`<path class="detailStroke" d="${accent}"/>`:''}</svg>`
 }
+// The folded note rests at the end of its route between short passes.
+function flightPrint(){
+ return `<svg class="flight" viewBox="0 0 300 180" aria-hidden="true" fill="none">
+   <path class="route" d="M6 157C69 163 159 91 119 76C78 61 94 157 176 101Q201 84 237 51" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="4 6"/>
+   <g transform="translate(262 32) rotate(-12)">
+     <g class="note">
+       <path d="M-31 -6 33 -19 1 23 -7 6Z" fill="#ff643b" stroke="#b3280c" stroke-linejoin="round"/>
+       <path d="M-7 6 -16 20 -15 2 33 -19Z" fill="#fffdf7" stroke="#b3280c" stroke-linejoin="round"/>
+       <path d="M-7 6 -16 20 -3 14Z" fill="#922106"/>
+       <path d="M-7 6 33 -19 1 23Z" fill="var(--accent)"/>
+     </g>
+   </g>
+ </svg>`
+}
 function startPanel(title,b,pick,empty){
  const count=b.timeline.filter(e=>e.date===day).length
  const status=count?`${count} ${count===1?'plan':'plans'} today`:'No plans today'
- const hour=new Date().getHours()
+ const now=new Date()
+ const hour=now.getHours()
+ const next=b.timeline.find(e=>e.date!==day||!e.end||minutes(e.end)>hour*60+now.getMinutes())
+ const notice=next||b.ranked.find(e=>!store.plan.includes(e.id))
+ const when=notice?.date?[relative(notice.date),notice.start&&`${notice.start}–${notice.end}`].filter(Boolean).join(' · '):''
  const edition=hour<12?'Morning':hour<17?'Afternoon':'Evening'
  return `<header class="masthead">
    <div>
@@ -151,16 +175,21 @@ function startPanel(title,b,pick,empty){
      <h1>${title}</h1>
    </div>
    <div class="summary">
-     <a href="#pulse">${icon(2)}${status}</a>
+     <a href="#pulse" data-do="jumpToday">${icon(2)}${status}</a>
      ${pick?`<a href="#study">${icon(12)}Study block ${pick.date===day?'':'tomorrow '}${pick.start}–${pick.end}</a>`:''}
    </div>
  </header>
- <section class="cover">
+ <section class="cover${notice?' featured':''}">
+   ${flightPrint()}
    <div class="coverCopy">
-     <div class="kicker">${empty?'Getting started':edition+' edition'}</div>
-     <h2>Campus updates,<br>all in one place.</h2>
-     <p>${empty?'Import or paste a notice to start building your daily brief.':'Upcoming work ranked by urgency, conflicts and interests.'}</p>
-     <div class="foot"><button class="solid" data-do="page" data-id="6">Explore sources ${icon(13)}</button>${btn('import','Paste a notice','','line')}</div>
+     <div class="kicker">${next?'On your plan':notice?'From your inbox':empty?'Getting started':edition+' edition'}</div>
+     ${notice?`<h2>${esc(notice.title)}</h2>
+       <p>${esc([when,notice.source].filter(Boolean).join(' · '))}</p>
+       <div class="foot">${btn('detail','View details',notice.id,'solid')}
+         ${next?btn('openPlan','See in my plan',notice.date):btn('page','Open inbox',1)}</div>`:
+       `<h2>Campus updates,<br><em>one clear plan.</em></h2>
+       <p>Bring notices and deadlines into your inbox, then choose what goes on your schedule.</p>
+       <div class="foot"><button class="solid" data-do="page" data-id="6">Explore sources ${icon(13)}</button>${btn('import','Paste a notice','','line')}</div>`}
    </div>
  </section>`
 }
@@ -234,7 +263,10 @@ function render(){
  $('where').textContent=pages[page]
  const title=['Your daily brief','Campus inbox','Plan your week','Opportunities','Learning resources','Agent workspace','Connected sources','Your courses'][page]
  const subtitle=['', 'Search notices, review imports or reopen completed work.', 'Only timed items are checked for overlaps. Times follow this device.', 'Your saved opportunities ranked by interest. Check eligibility at the source.', 'Collect course readings, references and useful links.', 'Run a local check or ask your connected model below.', 'Read-only imports. Every new item starts private.', 'Group classes, assignments and resources by course name or tag.'][page]
- let body=page===0?'':`<div class="lead"><div class="between"><h1>${title}</h1><time datetime="${day}">${icon(2)}${dateText(day,{weekday:'long',day:'numeric',month:'long'})}</time></div>${subtitle?`<p>${subtitle}</p>`:''}</div>`
+ let body=page===0?'':`<header class="lead">
+   <div class="edition"><time datetime="${day}">${dateText(day,{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</time></div>
+   <h1>${title}</h1>${subtitle?`<p>${subtitle}</p>`:''}${flightPrint()}
+ </header>`
  if(page===0){
  const recent=list.filter(e=>e.added&&Date.now()-e.added<259200000&&!e.done).sort((a,b)=>b.added-a.added)
  const matches=b.ranked.filter(e=>e.category==='Opportunity').slice(0,2)
@@ -332,6 +364,13 @@ document.addEventListener('click',async event=>{
  if(target.closest?.('#agent-app'))return
  const {do:action,id}=target.dataset,e=get(id)
  switch(action){
+ case 'jumpToday':{
+  const today=$('pulse').querySelector('[data-do="today"]')
+  if(today&&date!==day)selectDate(day,today)
+  $('pulse').scrollTop=0
+  break
+ }
+ case 'openPlan':date=id;page=2;render();window.scrollTo(0,0);break
  case 'page': page=+id;render();window.scrollTo(0,0);break
  case 'answer':{const b=brief();$('answer').innerHTML=id==='Conflicts'?conflictsHTML(b)||'<p>No overlaps among upcoming timed commitments.</p>':id==='Free time'?focus(b)||'<p>No 45-minute window today or tomorrow before 20:00.</p>':rows(b.ranked.filter(e=>id==='Next deadlines'?e.category==='Academic'&&e.date>=day:e.category==='Opportunity').sort((a,b)=>id==='Next deadlines'?(a.date+a.start).localeCompare(b.date+b.start):0).slice(0,5),'No matching items.');break}
  case 'course':subject=id;render();break
