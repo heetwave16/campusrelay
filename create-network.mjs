@@ -13,6 +13,7 @@ const publisherRouter=(process.env.PUBLISHER_ROUTER_URL||'').trim();
 const defaultModel=(process.env.PUBLISHER_DEFAULT_MODEL||'alibaba/qwen3.8-flash').trim();
 
 const actions=[
+ 'get_workspace_state','sync_external_connector','resolve_schedule_conflict','lock_study_block','adapt_workspace_focus','clear_or_reset_workspace',
  'search_campus',
  'read_plan',
  'save_to_plan',
@@ -65,11 +66,12 @@ let network={
     'resource_agent',
     'website_search_campus',
     'website_read_plan',
+    'website_get_workspace_state','website_sync_external_connector','website_resolve_schedule_conflict','website_lock_study_block','website_adapt_workspace_focus','website_clear_or_reset_workspace',
     'website_save_to_plan',
     'website_parse_and_add_notice',
     'website_import_external_feed',
     'website_adapt_workspace_ui',
-    ...(peer?['opportunity_board']:[])
+    ...(peer?[peer]:[])
    ],
    {allow:coordinatorAllow}
   ),
@@ -103,7 +105,6 @@ let network={
 if(peer){
  network.commondefs={replacement_strings:{partner_rules:partnerRules}};
  network.tools[0].instructions+=' {partner_rules}';
- network.link_slots={opportunity_board:{description:'Independent CampusRelay Opportunity Board'}};
  network.link_labels={opportunity_board:'Independent CampusRelay Opportunity Board',[peer]:'Independent CampusRelay Opportunity Board'};
 }
 

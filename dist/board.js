@@ -1,4 +1,4 @@
-import {CampusStore,iso,shift,personalBrief,validateEntry,cleanEntry,findStudySlots,discoverCourseCodes} from './core.js'
+import {extractNotice,CampusStore,iso,shift,personalBrief,validateEntry,cleanEntry,findStudySlots,discoverCourseCodes} from './core.js'
 const key='campusrelay-v3'
 let saved,revision=0
 try{saved=JSON.parse(localStorage.getItem(key)||localStorage.getItem('campusrelay-v2')||'null')}catch{}
@@ -101,7 +101,8 @@ export function loadDemoScenario(today=day){
  let added=0
  for(const item of demoItems){
   if(store.entries.some(e=>e.title===item.title&&e.date===item.date))continue
-  const res=store.add(item)
+  const parsed=extractNotice([item.title,item.date,item.start,item.end,item.room,item.detail].filter(Boolean).join('\n'),new Date(today+'T12:00:00'))
+  const res=store.add({...item,date:parsed.date||item.date,start:parsed.start||item.start,end:parsed.end||item.end,courseCode:parsed.courseCode||item.courseCode})
   if(res.ok){
    res.entry.shared=item.shared
    res.entry.added=Date.now()

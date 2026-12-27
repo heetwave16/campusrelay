@@ -1,3 +1,4 @@
+import {receipts} from './receipts.js'
 import { protect, monitor, mountBoard } from './boundary.js';
 import { boot } from './runtime/index.js';
 import { buildSlyContext } from './board.js';
@@ -24,6 +25,7 @@ try {
   const peer=globalThis.__campusLinks?.opportunity_board;
   protect(engine,peer);
   monitor(engine,peer);
+  receipts(engine);
   mountBoard(engine,peer);
   document.addEventListener('campuschange', syncSly);
   status.textContent = engine.publisherFundedLLM

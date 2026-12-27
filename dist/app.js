@@ -1,3 +1,4 @@
+import {browserFeed,readExport} from './intake.js'
 import {store,prefs,persist,visible,day,workspaceState,priorMode,undoWorkspaceMode,setWorkspaceMode,loadDemoScenario} from './board.js'
 import {courseList,prepareImport,calendarText,extractNotice,validateEntry,cleanEntry,slots,shift,personalBrief,parseCalendar,parseEml,minutes,clock,safeUrl,findStudySlots} from './core.js'
 import {CATEGORIES} from './data.js'
@@ -259,12 +260,47 @@ const providers=[
 ]
 const providerNames={Gmail:'Gmail',Calendar:'Google Calendar',Classroom:'Google Classroom',Drive:'Google Drive',Slack:'Slack',Outlook:'Outlook',OutlookCalendar:'Outlook Calendar',GitHub:'GitHub'}
 let providerState=[],syncing='',statusSerial=0
-const localService=()=>typeof location!=='undefined'&&(location.protocol==='https:'||['127.0.0.1','localhost'].includes(location.hostname))
+const localService=()=>typeof location!=='undefined'&&(['127.0.0.1','localhost'].includes(location.hostname))
+let currentBatch=null
+function openSource(id){
+ const calendar=id.endsWith('Calendar'),git=id==='GitHub',slack=id==='Slack'
+ const hint=calendar?'Calendar feed URL or .ics file':git?'Public username or owner/repo':slack?'Channel ID for live API · JSON export or webhook payload for offline replay':id==='Classroom'?'JSON or CSV gradebook':id==='Drive'?'Syllabus .txt or .md':'Email thread, .eml or .mbox'
+ show(providerNames[id],`<div class="sourceDrawer"><p>${hint}</p>
+ <label class="drop" id="dropSource">Drop a file here or choose one<input type="file" id="nativeFile"></label>
+ <label>Local text or export<textarea rows="4" id="nativeText"></textarea></label>
+ ${btn('nativeRead','Review local import',id,'solid')}
+ <h3>Live sync</h3>
+ ${git||slack||calendar?'<label>'+ (git?'Username or repository':slack?'Channel ID':'Feed URL · leave blank for API')+'<input id="nativeTarget" autocomplete="off"></label>':''}
+ <label>Short-lived ${git?'GitHub token · optional':'access token · API only'}<input id="nativeToken" type="password" autocomplete="off"></label>
+ <small>Read permissions · ${esc(providers.find(p=>p[0]===id)[3])}. Tokens are cleared after use. Imported records stay on this device.</small>
+ ${btn('nativeFetch','Fetch and review',id,'soft')}<p role="status" id="nativeStatus"></p></div>`)
+ const drop=$('dropSource')
+ drop.ondragover=e=>e.preventDefault()
+ drop.ondrop=e=>{e.preventDefault();if(e.dataTransfer.files.length){$('nativeFile').files=e.dataTransfer.files;drop.classList.add('ready')}}
+}
+globalThis.__campusUi.openSource=openSource
+async function nativeReview(id,live){
+ const status=$('nativeStatus'),file=$('nativeFile').files[0],target=$('nativeTarget')?.value.trim()||''
+ const token=$('nativeToken').value.trim().replace(/^Bearer\s+/i,'')
+ $('nativeToken').value=''
+ status.textContent='Reading source…'
+ try{
+  if(!live&&file?.size>2000000)throw Error('File exceeds 2 MB')
+  const result=live?await browserFeed(id,target,token):await readExport(id,file?await file.text():$('nativeText').value,file?.name)
+  if(!modal.open||status!==$('nativeStatus'))return
+  review(result.out,result.skipped,result.truncated,true)
+  currentBatch={id,mode:live?'Live API':'Local file',calendar:id.endsWith('Calendar')}
+ }catch(err){
+  status.textContent=err instanceof SyntaxError?'Invalid JSON. Check your export.':err instanceof TypeError||/reach|network|fetch/i.test(err.message)?'Browser access blocked or offline. Download an export and use local import, or use the local bridge.':err.message
+ }
+}
+
 function sourceGrid(waiting=false){
  return providers.map(([id,description])=>{
  const state=providerState.find(x=>x.id===id)
- const action=waiting?'<small>Checking…</small>':state?.configured?btn('sync',syncing===id?'Fetching…':'Fetch',id,'soft'):state?.oauth?'<a class="line" href="/auth/'+id+'">Connect</a>':btn('setup','Setup',id)
- return '<article class="source"><div class="between"><span class="badgeIcon">'+icon(id.includes('Calendar')?2:id==='Slack'?16:id==='Classroom'?7:id==='Drive'?4:id==='GitHub'?17:15)+'</span>'+action+'</div><h3>'+esc(state?.label||providerNames[id])+'</h3><small>'+description+'</small><p class="connection '+(state?.configured?'ready':'')+'">'+(waiting?'Checking setup':state?.configured?'Configured':state?.oauth?'Sign-in required':'Optional bridge')+'</p>'+(state?.configured&&id==='Slack'?'<input id="slackChannel" autocomplete="off" placeholder="Channel ID" maxlength="32" aria-label="Slack channel ID">':'')+(state?.configured&&state.oauth?btn('disconnect','Disconnect',id,'jump'):'')+'</article>'
+ const count=store.entries.filter(e=>e.connector===id).length
+ const action=btn('native','Open',id,'solid')+(waiting?'<small>Checking…</small>':state?.configured?btn('sync',syncing===id?'Fetching…':'Fetch',id,'soft'):state?.oauth?'<a class="line" href="/auth/'+id+'">Connect</a>':'')
+ return '<article class="source"><div class="between"><span class="badgeIcon">'+icon(id.includes('Calendar')?2:id==='Slack'?16:id==='Classroom'?7:id==='Drive'?4:id==='GitHub'?17:15)+'</span>'+action+'</div><h3>'+esc(state?.label||providerNames[id])+'</h3><small>'+description+'</small><p class="connection '+(state?.configured?'ready':'')+'">'+(count?(store.entries.findLast(e=>e.connector===id).syncMode+' · '+count+' items'):state?.configured?'Configured · local bridge':'File or live API')+'</p>'+(state?.configured&&id==='Slack'?'<input id="slackChannel" autocomplete="off" placeholder="Channel ID" maxlength="32" aria-label="Slack channel ID">':'')+(state?.configured&&state.oauth?btn('disconnect','Disconnect',id,'jump'):'')+'</article>'
  }).join('')
 }
 async function checkSources(){
@@ -273,7 +309,7 @@ async function checkSources(){
  providerState=[]
  el.innerHTML=sourceGrid(true)
  try{
- if(!localService())throw Error()
+ if(!localService()){status.textContent='Open a source to import a file or use a temporary token.';el.innerHTML=sourceGrid();return}
  const response=await fetch('/sync/status',{headers:{'X-CampusRelay':'review'},signal:AbortSignal.timeout(4500)})
  if(!response.ok)throw Error()
  const result=await response.json()
@@ -297,12 +333,12 @@ function sourcesPage(){
   ? `<div class="mcpToolsList"><small>Discovered MCP tools: ${mcpServerTools.map(t=>esc(t.name)).join(', ')}</small></div>`
   : ''
  return '<div class="columns">'+
-  panel('Browser-native imports (works everywhere)','<p>Import .ics calendars, Slack JSON exports, .eml emails, or paste notices directly in your browser. Files under 2 MB are parsed locally with review before saving.</p><div class="foot">'+btn('file','Choose .ics / .json / .eml','','soft')+'<input hidden type="file" id="file" accept=".ics,.json,.eml,.txt">'+btn('import','Paste a message')+'</div><div class="sourceInlineForm"><input id="icsUrl" type="url" placeholder="https://calendar.example/schedule.ics" aria-label="Public .ics calendar URL">'+btn('fetchIcsUrl','Sync .ics URL','','line')+'</div>')+
-  panel('Public GitHub & MCP sources (Spec §3.1)','<p>Fetch open public GitHub repository issues (no token required) or connect an approved CORS-enabled third-party MCP server after consent.</p><div class="sourceInlineForm"><input id="ghRepo" placeholder="owner/repo (e.g. mozilla-ai/otari)" aria-label="Public GitHub repository">'+btn('fetchGitHubRepo','Sync GitHub issues','','soft')+'</div><div class="sourceInlineForm"><input id="mcpUrl" type="url" placeholder="https://tools.example/mcp" aria-label="Third-party MCP server URL">'+btn('connectMcp','Connect MCP (asks consent)','','line')+'</div>'+mcpResultHtml)+
+  panel('Local imports','<p>Import .ics calendars, Slack JSON exports, .eml emails, or paste notices directly in your browser. Files under 2 MB are parsed locally with review before saving.</p><div class="foot">'+btn('file','Choose .ics / .json / .eml','','soft')+'<input hidden type="file" id="file" accept=".ics,.json,.eml,.txt">'+btn('import','Paste a message')+'</div><div class="sourceInlineForm"><input id="icsUrl" type="url" placeholder="https://calendar.example/schedule.ics" aria-label="Public .ics calendar URL">'+btn('fetchIcsUrl','Sync .ics URL','','line')+'</div>')+
+  panel('Connect Custom MCP Server','<p>Fetch open public GitHub repository issues (no token required) or connect an approved CORS-enabled third-party MCP server after consent.</p><div class="sourceInlineForm"><input id="ghRepo" placeholder="owner/repo (e.g. mozilla-ai/otari)" aria-label="Public GitHub repository">'+btn('fetchGitHubRepo','Sync GitHub issues','','soft')+'</div><div class="sourceInlineForm"><input id="mcpUrl" type="url" placeholder="https://tools.example/mcp" aria-label="Third-party MCP server URL">'+btn('connectMcp','Connect MCP (asks consent)','','line')+'</div>'+mcpResultHtml)+
  '</div>'+
  '<div class="columns">'+
   panel('Demo & data export','<p>Load an honest demo dataset with timestamps relative to today, or export your local notices and .ics calendar.</p><div class="foot">'+btn('loadDemo','Load Demo Scenario','','soft')+btn('backup','Download notices')+btn('export','Export calendar')+'</div>')+
-  panel('Optional hosted MCP / bridge OAuth extensions','<p role="status" id="syncStatus">Checking optional local bridge…</p><div id="providerGrid" class="providerGrid"></div>',btn('refresh','Refresh'))+
+  panel('Connect your accounts','<p role="status" id="syncStatus">Checking optional local bridge…</p><div id="providerGrid" class="providerGrid"></div>',btn('refresh','Refresh'))+
  '</div>'
 }
 function render(){
@@ -404,6 +440,7 @@ function edit(e={},isEdit=false){
  let rec=draft?get(draft):store.add(obj).entry;if(!rec){$('error').textContent='Unable to store this notice. Check your browser permissions and try again.';return}Object.assign(rec,cleanEntry(obj,rec.id),{shared:!!obj.shared,added:rec.added||Date.now()});if(obj.planned)store.save(rec.id,store.version);else store.remove(rec.id);modal.close();change();toast('Saved to inbox')}
 }
 function review(list,skipped=0,truncated=false,live=false){
+ currentBatch=null
  const fingerprint=e=>JSON.stringify([e.title,e.date,e.start,e.source])
  const seen=new Set(store.entries.map(fingerprint)),ids=new Set()
  batch=[]
@@ -412,7 +449,7 @@ function review(list,skipped=0,truncated=false,live=false){
  const r=prepareImport(item)
  if(validateEntry(r)||batch.length>=200){skipped++;continue}
  const record=cleanEntry(r,'')
- if(!live)delete record.providerId
+ if(!live&&!record.providerId?.startsWith('ical:'))delete record.providerId
  const key=fingerprint(record)
  let previous
  if(record.providerId){
@@ -485,7 +522,20 @@ document.addEventListener('click',async event=>{
   modal.close();change();toast('Marked as async')
   break
  }
- case 'focus':{let [dateVal,start,end,key]=id.split('|');edit({title:'Study · '+(get(key)?.title||'Focus session'),date:dateVal,start,end,category:'Schedule',source:'Personal planner',planned:true});break}
+ case 'focus':{
+  const [d,start,end,key]=id.split('|')
+  show('Review study block','<p>'+esc(get(key)?.title||'Focus session')+'</p><p>'+esc(d+' · '+start+'–'+end)+'</p><label>Duration<select id="duration">'+[15,30,45,60,90].map(m=>'<option value="'+m+'" '+(m===45?'selected':'')+'>'+m+' minutes</option>').join('')+'</select></label><div class="foot">'+btn('lock','Accept block',id,'solid')+btn('lockExport','Accept and export',id)+'</div>')
+  break
+ }
+ case 'lock':case 'lockExport':{
+  const [d,start,,key]=id.split('|'),due=get(key),end=clock(minutes(start)+Number($('duration').value))
+  if(end>'20:00'||(due?.date===d&&due.start&&end>due.start)||visible().some(r=>store.plan.includes(r.id)&&!r.done&&r.date===d&&r.start&&r.end&&r.start<end&&start<r.end)){toast('That duration no longer fits. Choose a shorter block.');break}
+  const result=store.add({title:('Study · '+(due?.title||'Focus session')).slice(0,180),date:d,start,end,category:'Schedule',source:'Personal planner',detail:'',tags:['Study block']})
+  if(!result.ok){toast(result.reason);break}
+  store.save(result.entry.id,store.version);modal.close();change()
+  if(action==='lockExport')download('CampusRelay.ics',calendarText(visible().filter(r=>store.plan.includes(r.id)&&!r.done)),'text/calendar')
+  break
+ }
  case 'import':edit();break
  case 'extract':{if(!$('raw').value.trim()){$('error').textContent='Paste a message first.';return}let r=extractNotice($('raw').value);for(let [k,v] of Object.entries(r))if(k!=='tags'&&(k!=='source'||v)&&$('edit').elements.namedItem(k))$('edit').elements.namedItem(k).value=v;$('error').textContent=r.start&&!r.end?'Only a start time was found. Add an end time or clear both times.':'Review the suggestions and check the source.';break}
  case 'detail':show(e.title,'<p>'+esc(e.source)+(e.room?' · '+esc(e.room):'')+' · '+relative(e.date)+' '+esc(e.start)+' '+esc(e.end)+'</p><p class="details">'+esc(e.detail)+'</p><div class="foot">'+link(e.url,'Original source')+(e.id.startsWith('local-')?btn('edit','Edit',id)+btn('delete','Delete',id,'line danger'):'')+(e.date?btn('toggle',store.plan.includes(id)?'Remove from plan':'Add to plan',id):'')+'</div>');break
@@ -502,6 +552,9 @@ document.addEventListener('click',async event=>{
  const {record,previous}=batch[+input.value]
  if(previous){Object.assign(previous,cleanEntry(record,previous.id),{shared:false,added:Date.now()});if(!record.date)store.remove(previous.id);n++}
  else{const result=store.add(record);if(result.ok){result.entry.added=Date.now();n++}}
+ const saved=previous||store.entries.at(-1)
+ if(currentBatch){saved.connector=currentBatch.id;saved.syncMode=currentBatch.mode}
+ if(saved.date&&saved.category==='Schedule'&&(currentBatch?.calendar||record.source==='Calendar import')&&!store.plan.includes(saved.id))store.save(saved.id,store.version)
  }
  if(!n){$('inside').querySelector('p').textContent='Select at least one new or changed item.';break}
  modal.close();batch=[];page=1;filter='Recent';q='';change();toast(n+' imported');break
@@ -539,7 +592,7 @@ document.addEventListener('click',async event=>{
  }
  case 'connectMcp':{
   const mcpUrlVal=safeUrl($('mcpUrl')?.value?.trim())
-  if(!mcpUrlVal){toast('Enter a valid https:// MCP server URL');break}
+  if(!mcpUrlVal.startsWith('https://')){toast('Enter a valid https:// MCP server URL');break}
   const origin=new URL(mcpUrlVal).origin
   show('Approve third-party MCP discovery?',`<p>Per Open Agentic Web Spec §3.1, confirm before contacting external MCP origin:</p><p><code>${esc(origin)}</code></p><p>Purpose: discover available tools via JSON-RPC <code>tools/list</code> (no personal data or BYOK keys are sent).</p><div class="foot">${btn('confirmMcp','Allow discovery',mcpUrlVal,'solid')}${btn('close','Decline')}</div>`)
   break
@@ -554,6 +607,8 @@ document.addEventListener('click',async event=>{
   }catch(err){toast('MCP discovery failed (check CORS): '+err.message)}
   break
  }
+ case 'native':openSource(id);break
+ case 'nativeRead':case 'nativeFetch':await nativeReview(id,action==='nativeFetch');break
  case 'refresh':checkSources();break
  case 'setup':setup(id);break
  case 'disconnect':show('Disconnect '+providerNames[id]+'?','<p>This removes saved authorization for the account. Other sources using this authorization may disconnect too. Imported records stay in your inbox.</p>'+btn('removeAuth','Disconnect',id,'line danger')+btn('close','Cancel'));break
@@ -664,6 +719,9 @@ function setupTour(){
   lastAct=-1
   draw()
  }
+ if(typeof IntersectionObserver!=='undefined')new IntersectionObserver(([entry])=>{
+  intro.classList.toggle('docked',entry.isIntersecting&&entry.boundingClientRect.top<=88)
+ },{rootMargin:'0px 0px -10% 0px'}).observe($('workspace'))
  function draw(){
   frame=0
   const ws=$('workspace')?.getBoundingClientRect?.()

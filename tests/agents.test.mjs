@@ -72,7 +72,7 @@ test('public campus bridge exposes no user records and local search excludes con
   try{
     for(const create of [bridge,campus]){
       const {registry,refs}=register(create)
-      if(create===bridge)assert.deepEqual(Object.keys(refs),['search_campus'])
+      if(create===bridge)assert.deepEqual(Object.keys(refs),['check_availability','search_campus'])
       const plan=registry.prepare({kind:'action',action:refs.search_campus,arguments:{}})
       const [receipt]=await registry.execute(plan,async()=>true,'test')
       assert.equal(receipt.result.records.length,create===bridge?0:1)

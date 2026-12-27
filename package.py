@@ -10,7 +10,7 @@ def strip_module_glue(src):
  src=re.sub(r'^import\s+(?:[\s\S]*?\s+from\s+)?[\'"][^\'"]+[\'"];?\s*$','',src,flags=re.M)
  return re.sub(r'^export\s+','',src,flags=re.M)
 offline_stub='const McpClient=class{async listTools(){throw new Error("MCP requires the web app.")}};\n'
-code=offline_stub+'\n;\n'.join(strip_module_glue((d/f).read_text()) for f in ['data.js','peer-config.js','core.js','board.js','app.js'])
+code=offline_stub+'\n;\n'.join(strip_module_glue((d/f).read_text()) for f in ['data.js','peer-config.js','core.js','providers.js','intake.js','board.js','app.js'])
 h=h[:h.index('<link')]+'<style>'+(d/'styles.css').read_text()+'</style>'+h[h.index('</head>'):]
 h=re.sub('<a href="agent-manifest.*?</a><a href="source.zip".*?</a>','',h)
 h=h[:h.index('<section class="assistant"')]+'<section class="assistant" id="assistant"><h2>Offline edition</h2><p>Use Quick answers in Ask agents for local results. Live chat, the independent board and account sync require the full project.</p></section>'+h[h.index('</section>')+10:]

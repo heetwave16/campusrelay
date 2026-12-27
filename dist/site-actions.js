@@ -59,7 +59,9 @@ function currentMinutes(now = new Date()) {
   return Math.max(540, Math.ceil((now.getHours() * 60 + now.getMinutes()) / 15) * 15)
 }
 
-export function registerActions(actions) {
+export function registerActions(registry) {
+  const catalog={}
+  const actions={register(def){catalog[def.name]=def;registry.register(def)}}
   actions.register({
     name: 'search_campus',
     effect: 'read',
@@ -142,8 +144,8 @@ export function registerActions(actions) {
 
   actions.register({
     name: 'parse_and_add_notice',
-    effect: 'irreversible',
-    description: 'Extract title, course code, date, time range, room, and category from raw pasted email, Slack message, or syllabus text and persist it to the inbox. Requires user confirmation.',
+    effect: 'write',
+    description: 'Extract title, course code, date, time range, room, and category from raw pasted email, Slack message, or syllabus text and persist it to the inbox. Only use addToPlan with explicit approval.',
     inputSchema: {
       type: 'object',
       required: ['rawText'],
@@ -156,6 +158,7 @@ export function registerActions(actions) {
       additionalProperties: false
     },
     execute: ({ rawText, source = '', shareWithAI = false, addToPlan = false }) => {
+      if(addToPlan && typeof window!=='undefined' && !window.confirm('Save this notice and add its date to your plan?\n'+rawText))return {ok:false,reason:'Cancelled'}
       const extracted = extractNotice(rawText, new Date(day + 'T12:00:00'))
       const candidate = prepareImport({
         ...extracted,
@@ -206,6 +209,7 @@ export function registerActions(actions) {
       type: 'object',
       required: ['strategy'],
       properties: {
+        expectedVersion:{type:'integer',minimum:1},
         strategy: { type: 'string', enum: ['reschedule_next_free', 'mark_async', 'shift_time'] },
         firstId: { type: 'string', maxLength: 100 },
         secondId: { type: 'string', maxLength: 100 },
@@ -217,7 +221,8 @@ export function registerActions(actions) {
       },
       additionalProperties: false
     },
-    execute: ({ strategy, firstId, secondId, targetId, newDate, newStart, newEnd, shiftMinutes = 60 }) => {
+    execute: ({ expectedVersion, strategy, firstId, secondId, targetId, newDate, newStart, newEnd, shiftMinutes = 60 }) => {
+      if(expectedVersion!==undefined&&expectedVersion!==store.version)return {ok:false,reason:'Plan changed. Refresh first.'}
       const planState = readPlan()
       const pair = (firstId && secondId)
         ? planState.conflicts.find(c => (c.first === firstId && c.second === secondId) || (c.first === secondId && c.second === firstId))
@@ -226,7 +231,8 @@ export function registerActions(actions) {
       if (!pair || ![pair.first,pair.second].includes(chosenId)) {
         return { ok: false, reason: 'No overlapping scheduled commitments found in the shared plan.', conflicts: [] }
       }
-      const entry = shared().find(e => e.id === chosenId && !e.done)
+      const original = shared().find(e => e.id === chosenId && !e.done)
+      const entry=original&&{...original}
       if (!entry) return { ok: false, reason: 'Target scheduled item is not shared or not found.' }
       const previousSlot = { date: entry.date, start: entry.start, end: entry.end }
 
@@ -265,6 +271,8 @@ export function registerActions(actions) {
         entry.end = candidateEnd
       }
 
+      if(typeof window!=='undefined'&&!window.confirm([entry.title,previousSlot.date+' '+previousSlot.start+'–'+previousSlot.end,'→ '+entry.date+' '+(entry.start?entry.start+'–'+entry.end:'Asynchronous')].join('\n')))return {ok:false,reason:'Cancelled'}
+      Object.assign(original,entry)
       store.version++
       const durable = persist()
       const after = readPlan()
@@ -328,6 +336,7 @@ export function registerActions(actions) {
           (chosen.date===deadlineDate && cutoff && chosen.end>cutoff))
         return {ok:false,reason:'Choose a free future slot before the deadline.'}
       const blockTitle = title.trim() || `Study · ${targetDeadline ? targetDeadline.title : (courseCode ? `${courseCode} focus` : 'Focus session')}`
+      if(typeof window!=='undefined'&&!window.confirm('Lock '+blockTitle+' on '+chosen.date+' '+chosen.start+'–'+chosen.end+' and include in calendar export?'))return {ok:false,reason:'Cancelled'}
       const tags = ['Study block']
       if (courseCode) tags.push(courseCode)
       else if (targetDeadline?.courseCode) tags.push(targetDeadline.courseCode)
@@ -565,4 +574,26 @@ export function registerActions(actions) {
       }
     }
   })
+
+  for(const [name,base] of Object.entries({get_workspace_state:'read_plan',resolve_schedule_conflict:'detect_and_resolve_conflicts',lock_study_block:'schedule_study_block',adapt_workspace_focus:'adapt_workspace_ui'})){
+    const original=catalog[base]
+    const schema=structuredClone(original.inputSchema)
+    if(original.effect==='irreversible')schema.required=[...(schema.required||[]),'expectedVersion']
+    actions.register({...original,name,inputSchema:schema})
+  }
+  actions.register({name:'sync_external_connector',effect:'write',description:'Open a browser sync drawer for the visitor to fetch and review records. Never supply credentials. No automatic import.',
+   inputSchema:{type:'object',required:['source'],properties:{source:{type:'string',enum:['Calendar','Gmail','Classroom','Drive','Slack','Outlook','OutlookCalendar','GitHub']}},additionalProperties:false},
+   execute:({source})=>{
+    if(!globalThis.__campusUi?.openSource)return {ok:false,reason:'Open Sources in the browser'}
+    globalThis.__campusUi.openSource(source)
+    return {ok:true,status:'awaiting visitor input',source}
+   }})
+  actions.register({name:'clear_or_reset_workspace',effect:'irreversible',description:'Remove all local records, plan items, preferences and course pins. Requires visitor confirmation.',
+   inputSchema:{type:'object',required:['expectedVersion'],properties:{expectedVersion:{type:'integer',minimum:1}},additionalProperties:false},
+   execute:({expectedVersion})=>{
+    if(expectedVersion!==store.version||!globalThis.confirm?.('Permanently remove all '+store.entries.length+' notices, your plan and preferences on this device?'))return {ok:false,reason:'Stale or cancelled'}
+    store.entries=[];store.plan=[];prefs.interests=[];prefs.courses=[];store.version++
+    setWorkspaceMode('default')
+    return {ok:true,durable:persist(),version:store.version}
+   }})
 }

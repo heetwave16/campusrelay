@@ -9,7 +9,7 @@ function publicIssue(issue, label) {
   if (!match || match[1].split('/').some(part=>part==='.'||part==='..') || !Array.isArray(issue.labels)) return null
   if (!issue.labels.some(item=>item?.name?.toLowerCase?.()===label)) return null
   if (typeof issue.title!=='string' || !issue.title.trim() || typeof issue.updated_at!=='string' || !Number.isFinite(Date.parse(issue.updated_at))) return null
-  return {title:issue.title.trim().slice(0,240), repository:match[1], number:Number(match[2]), url:match[0],
+  return {title:issue.title.replace(/[\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\u{e0000}-\u{e007f}]/gu,'').trim().slice(0,240), repository:match[1], number:Number(match[2]), url:match[0],
     updatedAt:new Date(issue.updated_at).toISOString(), label}
 }
 

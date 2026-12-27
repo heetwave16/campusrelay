@@ -18,13 +18,14 @@ function setupRegistry(){
  return {registry,refs}
 }
 
-test('all 9 site actions register with strict schema and proper read/write/irreversible effects',()=>{
+test('all 15 site actions register with strict schema and proper read/write/irreversible effects',()=>{
  const {registry,refs}=setupRegistry()
  const expected=[
+  ['get_workspace_state', 'read'],['sync_external_connector', 'write'],['resolve_schedule_conflict', 'irreversible'],['lock_study_block', 'irreversible'],['adapt_workspace_focus', 'write'],['clear_or_reset_workspace', 'irreversible'],
   ['search_campus','read'],
   ['read_plan','read'],
   ['save_to_plan','irreversible'],
-  ['parse_and_add_notice','irreversible'],
+  ['parse_and_add_notice','write'],
   ['detect_and_resolve_conflicts','irreversible'],
   ['schedule_study_block','irreversible'],
   ['manage_course_tracker','write'],
