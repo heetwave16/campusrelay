@@ -58,6 +58,14 @@ const resolving=new WeakSet()
 export function protect(engine,ref,prompt=ask,showMatches=matchLocally){
  const peer=ref?new URL(ref):null
  const receipts=[]
+ if(engine.runTurn){
+  const run=engine.runTurn.bind(engine)
+  engine.runTurn=(text,...args)=>{
+   const key=engine.byokKey
+   if(key&&key!=='demo'&&String(text).includes(key))throw Error('Remove credentials from chat.')
+   return run(text,...args)
+  }
+ }
  const original=engine.requestConsent.bind(engine)
  engine.requestConsent=(info,composition)=>{
    if(info.kind!=='network')return original(info,composition)

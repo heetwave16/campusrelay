@@ -462,7 +462,7 @@ export function registerActions(registry) {
         if (!resp.ok) return { ok: false, reason: `Calendar URL returned HTTP ${resp.status}.` }
         const text = await resp.text()
         const parsed = parseCalendar(text)
-        candidates = parsed.out.map(item => ({ ...item, url: item.url || target, source: `ICS feed · ${new URL(target).hostname}` }))
+        candidates = parsed.out.map(item => ({ ...item, url: item.url || '', source: `ICS feed · ${new URL(target).hostname}` }))
         skipped = parsed.skipped
       } else if (feedType === 'slack_json') {
         let arr

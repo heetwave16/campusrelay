@@ -334,7 +334,7 @@ function sourcesPage(){
   : ''
  return '<div class="columns">'+
   panel('Local imports','<p>Import .ics calendars, Slack JSON exports, .eml emails, or paste notices directly in your browser. Files under 2 MB are parsed locally with review before saving.</p><div class="foot">'+btn('file','Choose .ics / .json / .eml','','soft')+'<input hidden type="file" id="file" accept=".ics,.json,.eml,.txt">'+btn('import','Paste a message')+'</div><div class="sourceInlineForm"><input id="icsUrl" type="url" placeholder="https://calendar.example/schedule.ics" aria-label="Public .ics calendar URL">'+btn('fetchIcsUrl','Sync .ics URL','','line')+'</div>')+
-  panel('Connect Custom MCP Server','<p>Fetch open public GitHub repository issues (no token required) or connect an approved CORS-enabled third-party MCP server after consent.</p><div class="sourceInlineForm"><input id="ghRepo" placeholder="owner/repo (e.g. mozilla-ai/otari)" aria-label="Public GitHub repository">'+btn('fetchGitHubRepo','Sync GitHub issues','','soft')+'</div><div class="sourceInlineForm"><input id="mcpUrl" type="url" placeholder="https://tools.example/mcp" aria-label="Third-party MCP server URL">'+btn('connectMcp','Connect MCP (asks consent)','','line')+'</div>'+mcpResultHtml)+
+  panel('Connect Custom MCP Server','<p>Fetch open public GitHub repository issues (no token required) or connect an approved CORS-enabled third-party MCP server after consent.</p><div class="sourceInlineForm"><input id="ghRepo" placeholder="GitHub username or owner/repo" aria-label="Public GitHub repository">'+btn('fetchGitHubRepo','Sync GitHub issues','','soft')+'</div><div class="sourceInlineForm"><input id="mcpUrl" type="url" placeholder="https://tools.example/mcp" aria-label="Third-party MCP server URL">'+btn('connectMcp','Connect MCP (asks consent)','','line')+'</div>'+mcpResultHtml)+
  '</div>'+
  '<div class="columns">'+
   panel('Demo & data export','<p>Load an honest demo dataset with timestamps relative to today, or export your local notices and .ics calendar.</p><div class="foot">'+btn('loadDemo','Load Demo Scenario','','soft')+btn('backup','Download notices')+btn('export','Export calendar')+'</div>')+
@@ -573,27 +573,23 @@ document.addEventListener('click',async event=>{
    if(!resp.ok)throw Error('HTTP '+resp.status)
    const text=await resp.text()
    const parsed=parseCalendar(text)
-   review(parsed.out.map(item=>({...item,url:item.url||urlVal,source:`ICS feed · ${new URL(urlVal).hostname}`})),parsed.skipped)
+   review(parsed.out.map(item=>({...item,url:item.url||'',source:`ICS feed · ${new URL(urlVal).hostname}`})),parsed.skipped)
   }catch(err){toast('Could not fetch .ics URL (check CORS/network): '+err.message)}
   break
  }
  case 'fetchGitHubRepo':{
   const repo=$('ghRepo')?.value?.trim()
-  if(!/^[\w.-]+\/[\w.-]+$/.test(repo||'')){toast('Enter repository as owner/repo');break}
   try{
-   const resp=await fetch(`https://api.github.com/repos/${repo}/issues?state=open&per_page=15`,{headers:{Accept:'application/vnd.github+json'},credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',signal:AbortSignal.timeout(10000)})
-   if(!resp.ok)throw Error('HTTP '+resp.status)
-   const items=await resp.json()
-   if(!Array.isArray(items))throw Error('Unexpected response')
-   const mapped=items.filter(x=>x?.title&&!x.pull_request&&safeUrl(x.html_url)).map(x=>({title:x.title.slice(0,180),category:'Opportunity',source:`GitHub · ${repo}`,url:x.html_url,detail:String(x.body||`Open issue #${x.number}`).slice(0,2000),tags:['GitHub',...(Array.isArray(x.labels)?x.labels.map(l=>l?.name).filter(Boolean).slice(0,5):[])]}))
-   review(mapped,items.length-mapped.length)
+   const feed=await browserFeed('GitHub',repo,'')
+   review(feed.out,0,feed.truncated,true)
+   currentBatch={id:'GitHub',mode:'Live API'}
   }catch(err){toast('GitHub sync failed: '+err.message)}
   break
  }
  case 'connectMcp':{
   const mcpUrlVal=safeUrl($('mcpUrl')?.value?.trim())
-  if(!mcpUrlVal.startsWith('https://')){toast('Enter a valid https:// MCP server URL');break}
-  const origin=new URL(mcpUrlVal).origin
+  if(!mcpUrlVal.startsWith('https://')||new URL(mcpUrlVal).search||new URL(mcpUrlVal).hash){toast('Enter a valid https:// MCP server URL');break}
+  const origin=mcpUrlVal
   show('Approve third-party MCP discovery?',`<p>Per Open Agentic Web Spec §3.1, confirm before contacting external MCP origin:</p><p><code>${esc(origin)}</code></p><p>Purpose: discover available tools via JSON-RPC <code>tools/list</code> (no personal data or BYOK keys are sent).</p><div class="foot">${btn('confirmMcp','Allow discovery',mcpUrlVal,'solid')}${btn('close','Decline')}</div>`)
   break
  }

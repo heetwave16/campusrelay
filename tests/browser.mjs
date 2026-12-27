@@ -6,7 +6,7 @@ try{
  const page=await browser.newPage({viewport:{width:1440,height:980}})
  const errors=[],peer=[]
  page.on('pageerror',e=>errors.push(e.message))
- page.on('console',m=>{if(m.type()==='error')errors.push(m.text())})
+ page.on('console',m=>{if(m.type()==='error')errors.push(m.location().url+' '+m.text())})
  page.on('request',r=>{if(r.url().startsWith('http://127.0.0.1:8788/'))peer.push(r.url())})
  page.setDefaultTimeout(20000)
  const click=selector=>page.locator(selector).first().click()
