@@ -1,5 +1,5 @@
 import {languages,publicTags,store,visible,day} from './board.js'
-import {findStudySlots,shift} from './core.js'
+import {findStudySlots,shift,scrub} from './core.js'
 
 export function validTopic(text){
  return languages.some(lang=>['good first issue','help wanted'].some(label=>text===lang+' | '+label))
@@ -63,7 +63,7 @@ export function protect(engine,ref,prompt=ask,showMatches=matchLocally){
    if(info.kind!=='network')return original(info,composition)
    return engine.askVisitor(async()=>{
      if(!peer||info.peerOrigin!==peer.host||!validTopic(info.requestText))return 'decline'
-     const tags=Object.fromEntries(['interest_tags','skill_tags'].map(k=>[k,publicTags(engine.slyData[k]||[])]))
+     const tags=info.direct?{}:Object.fromEntries(['interest_tags','skill_tags'].map(k=>[k,publicTags(engine.slyData[k]||[])]))
      const decision=await prompt(peer.origin,info.requestText,tags)
      if(decision!=='allow')return 'decline'
      receipts.push({text:info.requestText,tags})
@@ -83,6 +83,7 @@ export function protect(engine,ref,prompt=ask,showMatches=matchLocally){
      if(used||request.user_message.text!==ticket.text)throw Error('Consent does not cover this request')
      used=true
      const response=await session.invoke({user_message:{type:request.user_message.type,text:ticket.text},sly_data:ticket.tags,chat_filter:{chat_filter_type:'MINIMAL'}},options)
+     response.result.text=scrub(response.result.text)
      showMatches(response.result.text)
      return response
    }}
@@ -133,7 +134,7 @@ export function mountBoard(engine,ref){
    output.textContent=''
    matchLocally('')
    try{
-     const decision=await engine.requestConsent({kind:'network',peerOrigin:peer.host,requestText})
+     const decision=await engine.requestConsent({kind:'network',peerOrigin:peer.host,requestText,direct:true})
      engine.trace.note('consent',{peerOrigin:peer.host,purpose:requestText,decision:decision==='allow'?'allowed':'declined'})
      if(decision!=='allow'){output.textContent='Declined. No board request sent.';return}
      output.textContent='Resolving opportunity board…'

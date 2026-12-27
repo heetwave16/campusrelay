@@ -454,7 +454,7 @@ function review(list,skipped=0,truncated=false,live=false){
  let previous
  if(record.providerId){
  previous=store.entries.find(x=>x.providerId===record.providerId)
- if(ids.has(record.providerId)||previous&&JSON.stringify(cleanEntry(previous,''))===JSON.stringify(record)){skipped++;continue}
+ if(ids.has(record.providerId)||previous&&JSON.stringify(cleanEntry({...previous,connector:undefined},''))===JSON.stringify(record)){skipped++;continue}
  ids.add(record.providerId)
  }else if(seen.has(key)){skipped++;continue}
  seen.add(key);batch.push({record,previous,warning:r.warning})
