@@ -7,14 +7,14 @@ import {createAPI} from './auth.mjs'
 const types={'.css':'text/css','.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'text/javascript','.json':'application/json','.txt':'text/plain','.svg':'image/svg+xml','.zip':'application/zip'}
 export function createHandler(port,env=process.env,request=fetch){
  const root=fileURLToPath(new URL(port===8787?'./dist/':'../campusrelay-peer/dist/',import.meta.url))
- const host='127.0.0.1:'+port,api=createAPI(env,request)
+ const host='127.0.0.1:'+port,hosts=new Set([host,'localhost:'+port]),api=createAPI(env,request)
  return async (req,res)=>{
   res.setHeader('Cache-Control','no-store')
   res.setHeader('Referrer-Policy','no-referrer')
   res.setHeader('X-Content-Type-Options','nosniff')
   res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=()')
   try{
-   if(req.headers.host!==host||!/^\/(?![\\/])/.test(req.url))return res.writeHead(403).end()
+   if(!hosts.has(req.headers.host)||!/^\/(?![\\/])/.test(req.url))return res.writeHead(403).end()
    const url=new URL(req.url,'http://'+host),path=url.pathname
    if(url.host!==host)return res.writeHead(403).end()
    if(!path.startsWith('/bridge/'))res.setHeader('X-Frame-Options','SAMEORIGIN')
