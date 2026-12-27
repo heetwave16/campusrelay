@@ -101,3 +101,5 @@ try{
  assert.deepEqual(errors,[])
  console.log('Conflict, recalculation, export, consent, bridge, receipts and console passed')
 }finally{await browser.close()}
+
+await import('./providers.browser.mjs')

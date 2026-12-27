@@ -8,7 +8,6 @@
 
 import { AgentNetwork, ChatMessageType, validateNetwork } from "./kernel.js";
 import {
-  canUseByokCookie,
   deleteByokProfile,
   getSelectedByokProfile,
   guessByokProfileName,
@@ -1341,9 +1340,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   OtariConnect.refreshKeyLink(keyEl, otariKeyEl);
   profileNameEl.value = selectedProfile?.name || "";
 
-  const profileStorageText = canUseByokCookie()
-    ? "Saved setups are kept in this browser and mirrored to a local cookie, so they follow nsDeploy across localhost ports."
-    : "Saved setups are kept in this browser for this site.";
+  const profileStorageText = "Saved setups are kept in this browser for this origin.";
 
   const profileLabel = (p) => `${p.name || guessByokProfileName(p)}${p.model ? ` (${p.model})` : ""}`;
   const refreshProfileOptions = (selectedId = profileStore.selectedId) => {
@@ -1679,7 +1676,13 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     // Key, router and model stay with this tab in session storage, never in the
     // query string. Boot reads them after the reload, so a setup that another tab
     // or port selects later cannot pair this tab's key with a different router.
+    if (!saved) return;
     saveTabByokSetup(saved);
+    const applied = loadTabByokSetup();
+    if (applied.key !== key || applied.router !== resolveByokRouter(saved.router) || applied.model !== saved.model) {
+      setProfileHint("This browser blocked saving the setup. Allow site storage and try again. Public search is still available.", "warn");
+      return;
+    }
     const qs = p.toString();
     // Rewrite the (key-free) query string, then reload so the applied setup takes effect.
     try { history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash); } catch {}
