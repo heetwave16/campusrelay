@@ -1,5 +1,5 @@
 name: Browser integration
-on: [workflow_dispatch]
+on: [workflow_dispatch, push]
 permissions:
   contents: read
 jobs:
