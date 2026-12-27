@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "opportunity_board",
+      "front_man": "opportunity_guide",
+      "aliases": [
+        "opportunity_board",
+        "opportunity_guide"
+      ],
+      "url": "opportunity_board"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}
