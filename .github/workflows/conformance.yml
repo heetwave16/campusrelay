@@ -1,0 +1,25 @@
+name: Public site conformance
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        site:
+          - https://campusrelay-alpha.vercel.app/
+          - https://heetwave16.github.io/campusrelay/
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: cognizant-ai-labs/agentic-web
+          ref: a5efcf59148eebb7f37a97874532f9f6d03637df
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node conformance/check_site.mjs "${{ matrix.site }}" --chrome "$(command -v google-chrome)"
