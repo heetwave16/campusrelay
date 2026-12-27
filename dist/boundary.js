@@ -11,6 +11,8 @@ export function checkRequest(request,key,router,peer){
  if(isPeer && (request.method!=='GET'||url.search||request.headers.has('authorization')))
    throw Error('Only anonymous metadata reads may contact the board')
  if(!key||key==='demo')return 'no-key'
+ if(router==='https://generativelanguage.googleapis.com/v1beta/openai'&&!isPeer&&request.method==='GET'&&
+   url.href==='https://generativelanguage.googleapis.com/v1beta/models'&&request.headers.get('x-goog-api-key')===key)return 'router'
  if(router && request.method==='GET' && url.href===router.replace(/\/$/,'')+'/models' && !isPeer &&
    (request.headers.get('authorization')==='Bearer '+key||request.headers.get('x-api-key')===key))return 'router'
  const headers=[...request.headers].filter(([name])=>name!=='authorization')
@@ -102,6 +104,7 @@ export function protect(engine,ref,prompt=ask,showMatches=matchLocally){
  engine.actions.execute=(plan,...rest)=>{
    if(engine.byokKey&&engine.byokKey!=='demo'&&plan.some(p=>JSON.stringify(p.args).includes(engine.byokKey)))throw Error('Credential in action arguments')
    const action=plan[0]?.entry?.name
+   for(const step of plan)globalThis.__campusUi?.spotlight?.(step.entry?.name,step.args?.id||step.args?.deadlineId)
    const span=action&&engine.trace?.start('workspace_action',{action})
    const result=execute(plan,...rest)
    if(!span)return result

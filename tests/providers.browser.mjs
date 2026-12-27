@@ -11,32 +11,66 @@ try{
    const key=(google?'AIza':'otk_')+crypto.randomUUID()
    const requests=[]
    page.on('request',request=>{
-    if(request.headers().authorization)requests.push(request.url())
+    if(request.headers().authorization||request.headers()["x-goog-api-key"])requests.push(request.url())
    })
+   let reject=false,hold=false
+   const headers={'access-control-allow-origin':'*','access-control-allow-headers':'authorization,x-goog-api-key,content-type'}
    await page.route(/^https:\/\//,route=>{
     const request=route.request()
-    return route.fulfill({headers:{'access-control-allow-origin':'*','access-control-allow-headers':'authorization'},json:request.url().includes('api.github.com')?{items:[]}:{data:[]}})
+    if(hold)return
+    if(request.url().endsWith('/chat/completions'))return route.fulfill({status:402,headers,json:{error:{message:'Insufficient balance'}}})
+    if(reject)return route.fulfill({status:401,headers,json:{}})
+    const data=[{id:'embedding'},{id:google?'models/flash-dynamic':'qwen-live',supports_tool_calling:true},{id:'attached',byok:true}]
+    return route.fulfill({headers,json:request.url().includes('api.github.com')?{items:[]}:{data}})
    })
-   await page.goto(base)
+   await page.goto(base+(port===8787?'#workspace/brief':''))
+   await page.evaluate(()=>window.originalDocument=true)
    await page.waitForFunction(()=>window.__nsweb?.engine.top.network)
-   if(port===8787){await page.click('#openNav');await page.click('#nav [data-id="5"]')}
+   await page.click("#ai-pill")
    await page.fill('#ns-key',key)
    assert.equal(await page.inputValue('#ns-router'),router)
-   assert.equal(await page.inputValue('#ns-model'),google?'gemini-helium':'alibaba/qwen-3.5-35b-a3b')
+   await page.waitForFunction(id=>document.querySelector('#ns-model').value===id,google?'flash-dynamic':'qwen-live')
    if(!google)await page.locator('#ns-router').evaluate(el=>{el.value='https://api.otari.ai/v1/'})
-   await Promise.all([page.waitForEvent('load'),page.click('#ns-apply')])
+   await page.click('#ns-apply')
    await page.waitForFunction(()=>window.__nsweb?.engine.byokKey)
    assert.equal(await page.evaluate(()=>window.__nsweb.engine.top.llm.baseUrl),router)
-   assert.deepEqual(requests,[router+'/models'])
+   assert.equal(await page.evaluate(()=>window.originalDocument),true)
+   assert.deepEqual(requests,[(google?router.slice(0,-7):router)+'/models'])
    assert.ok(await page.evaluate(k=>localStorage.getItem('nsweb-byok-profiles-v1')?.includes(k)&&!location.href.includes(k)&&!document.cookie.includes(k),key))
    if(port===8787)await page.locator('#lookup-board:not([hidden])').waitFor({state:'attached'})
+   if(!google){
+    await page.evaluate(()=>window.__nsweb.engine.askFromWorkspace('List the available actions'))
+    await page.getByText('Switch to available free/BYOK model',{exact:true}).click()
+    await page.waitForFunction(()=>window.__nsweb.engine.modelOverride==='attached')
+    assert.ok(requests.includes(router+'/chat/completions'))
+    assert.equal(requests.filter(url=>url===router+'/models').length,2)
+    assert.ok(requests.every(url=>url.startsWith(router+'/')))
+   }
+   await page.click('#ai-pill')
+   reject=true
+   await page.fill('#ns-key','gsk_'+crypto.randomUUID())
+   await page.getByText(/401 · access denied/).waitFor()
+   await page.click('#ns-apply')
+   assert.ok(await page.evaluate(k=>window.__nsweb.engine.byokKey===k,key))
+   reject=false
+   hold=true
+   await page.fill('#ns-key','gsk_'+crypto.randomUUID())
+   await page.locator('.relay-discover button').last().click()
+   await page.getByText('Discovery stopped.').waitFor()
+   hold=false
+   await page.fill('#ns-key','gsk_'+crypto.randomUUID())
+   await page.waitForFunction(()=>document.querySelector('#ns-model').value==='qwen-live')
+   await page.click('#ns-apply')
+   await page.waitForFunction(()=>window.__nsweb.engine.top.llm.baseUrl.includes('groq.com'))
+   assert.equal(await page.evaluate(()=>window.originalDocument),true)
+   assert.equal(await page.evaluate(()=>window.__nsweb.engine.history.length),0)
    await page.close()
-   console.log(port,google?'Gemini':'Otari','setup, correction, storage and reload passed')
+   console.log(port,google?'Gemini':'Otari','setup, correction, storage without reload passed')
   }
  }
  const page=await browser.newPage({reducedMotion:'reduce'})
  await page.addInitScript(()=>Object.defineProperty(window,'localStorage',{get(){throw new DOMException('Blocked','SecurityError')}}))
- await page.goto('http://127.0.0.1:8787/')
+ await page.goto('http://127.0.0.1:8787/#workspace/brief')
  await page.waitForFunction(()=>window.__nsweb?.engine.top.network)
  assert.equal(await page.locator('#storage').isVisible(),false)
  await page.locator('[data-do=loadDemo]').first().click()

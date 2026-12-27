@@ -63,3 +63,11 @@ html:not(.relay-live) .triage{display:none}
 .relay-drawer,.ghost-card,dialog.relay-connect[open],dialog.relay-command[open]{animation:relay-in .22s ease-out}
 @keyframes ping-relay{30%{box-shadow:0 0 0 6px #ff845f47;background:#ffefe4}}
 @keyframes relay-in{from{opacity:0;transform:translateY(10px) scale(.985)}}}
+#overview-ai{min-width:0;max-width:min(190px,16vw);font-size:13px;border:1px solid currentColor;border-radius:30px;padding:9px 13px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+@media(max-width:1100px){.introBar .ask-link{display:none}}
+@media(max-width:720px){#overview-ai{max-width:27vw;font-size:11px;padding:7px}}
+@media(max-width:410px){.introBar .enter:not(.ask-link){font-size:0;gap:0}.introBar .enter svg{display:block}}
+.event-title{display:block;text-align:left;font-size:14px;font-weight:600;white-space:normal;overflow-wrap:anywhere}
+.event-title:hover{text-decoration:underline}
+.compactRow[hidden],.timeline[hidden],.compactTimeline:not(:has(.compactRow:not([hidden]))){display:none}
+[data-do=resolve]+[data-relay]{margin-left:12px}

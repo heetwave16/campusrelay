@@ -25,12 +25,12 @@ export function models(doc,base){
  for(const item of rows){
   if(!item)continue
   const id=modelId(typeof item==='string'?item:item.id||item.name,base)
-  if(!id||id.length>200||/[\s<>]|embed|audio|tts|speech|moderation|imagen|image-gen|whisper|dall-e|rerank|transcri|veo-|video|text-to-image/i.test(id))continue
+  if(!id||id.length>200||/[\s<>]|embed|audio|tts|speech|moderation|imagen|image-gen|image-preview|realtime|whisper|dall-e|rerank|transcri|veo-|video|text-to-image/i.test(id))continue
   if(item.supportedGenerationMethods&&!item.supportedGenerationMethods.includes('generateContent'))continue
   if(item.architecture?.output_modalities&&!item.architecture.output_modalities.includes('text'))continue
   const caps=item.capabilities||{}
   const tools=item.supports_tool_calling??caps.tool_calling??caps.tools??item.supported_parameters?.includes('tools')
-  const free=item.free===true||item.is_free===true||item.byok===true||item.byok_enabled===true||item.is_byok===true||item.source==='byok'||id.endsWith(':free')||
+  const free=item.free===true||item.is_free===true||item.byok===true||item.byok_enabled===true||item.is_byok===true||item.source==='byok'||item.is_byok_attached===true||id.endsWith(':free')||
     [item.pricing?.prompt,item.pricing?.completion].every(x=>x===0||x==='0'||/^0\.0+$/.test(x))
   const score=(tools===true?100:tools===false?-100:0)+(/flash|mini|haiku|fast|instant|turbo/i.test(id)?30:0)+(/gemini|qwen|gpt|claude|llama/i.test(id)?10:0)-(/preview|experimental|thinking|reasoning/i.test(id)?8:0)
   if(!unique.has(id))unique.set(id,{id,free,score,tools})
@@ -40,9 +40,11 @@ export function models(doc,base){
 export async function discover(key,base,signal){
  base=safeBase(endpoint(key)||base)
  const anthropic=base==='https://api.anthropic.com/v1'
- const headers=anthropic?{'x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'}:
+ const nativeGoogle=base===google
+ const url=nativeGoogle?base.slice(0,-7)+'/models':base+'/models'
+ const headers=nativeGoogle?{'x-goog-api-key':key}:anthropic?{'x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'}:
   {Authorization:'Bearer '+key}
- const response=await fetch(base+'/models',{headers,signal,credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store'})
+ const response=await fetch(url,{headers,signal,credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store'})
  if(!response.ok)throw Error('HTTP '+response.status)
  return models(await response.json(),base)
 }

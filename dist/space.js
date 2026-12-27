@@ -44,7 +44,7 @@ export function mountSpace(ui){
  }
  function route(fallback=0){
   const hash=location.hash
-  if(hash.startsWith('#workspace')||fallback===6||location.search.includes('dev=1')){
+  if(hash.startsWith('#workspace')||!hash&&(fallback===6||location.search.includes('dev=1'))){
    const i=views.indexOf(hash.split('/')[1])
    navigate(i<0?0+fallback:i)
   }else{
@@ -87,6 +87,14 @@ export function mountSpace(ui){
   list.prepend(row)
   if(list.children.length>10)list.lastChild.remove()
   $('telemetry').querySelector('summary').textContent='Activity   /   '+row.textContent
+ }
+ // Keep record identifiers on this origin and out of the exported trace.
+ window.__campusUi.spotlight=(name,id)=>{
+  if(!active||pending||!name)return
+  const i=/plan|schedule|study|conflict/.test(name)?2:/course/.test(name)?7:/connector|feed/.test(name)?6:/board|opportun/.test(name)?3:/notice|search_campus|deadline/.test(name)?1:0
+  if(drawer&&ui.current()!==i)navigate(i)
+  const record=id&&Array.from(screen.querySelectorAll('[data-record]')).find(el=>el.dataset.record===id)
+  if(record){pulse(record);record.scrollIntoView({block:'nearest'})}
  }
  function wire(){
   const names={campus_coordinator:'Coordinator',schedule_agent:'Timetable specialist',opportunity_agent:'Opportunity specialist',academic_agent:'Academic specialist'}
@@ -153,7 +161,7 @@ export function mountSpace(ui){
 
  function card(){
   const p=pending.item
-  return '<article class="ghost-card"><small>PROPOSED · '+esc(p.date)+'</small><strong>'+esc(p.title)+'</strong><p>'+esc(p.previousSlot?p.previousSlot.date+' '+p.previousSlot.start+' → ':'')+esc(p.start?p.start+' – '+p.end:'Asynchronous')+'</p><div class="foot">'+action('yes','Approve & Apply ✓','solid')+action('no','Decline ✕')+'</div></article>'
+  return '<article class="ghost-card"><small>PROPOSED · '+esc(p.date)+(p.shared?' · Shared with AI':' · Private')+'</small><strong>'+esc(p.title)+'</strong><p>'+esc(p.previousSlot?p.previousSlot.date+' '+p.previousSlot.start+' → ':'')+esc(p.start?p.start+' – '+p.end:'Asynchronous')+'</p><div class="foot">'+action('yes','Approve & Apply ✓','solid')+action('no','Decline ✕')+'</div></article>'
  }
  function decide(ok){
   if(!pending)return
@@ -177,7 +185,12 @@ export function mountSpace(ui){
    log(name,'awaiting approval')
   })
  }
- window.__campusUi.propose=item=>propose(item,item.previousSlot?'resolve_schedule_conflict':'schedule_study_block')
+ window.__campusUi.propose=item=>{
+  const fromChat=ui.current()===5
+  const outcome=propose({...item,shared:true},item.previousSlot?'resolve_schedule_conflict':'schedule_study_block')
+  if(fromChat)pilot()
+  return outcome
+ }
  document.addEventListener('relay-cancel',()=>decide(false))
  window.addEventListener('hashchange',()=>{if(!active)decide(false)})
  function commit(action,apply){
@@ -220,12 +233,15 @@ export function mountSpace(ui){
   if(!strip)return
   screen.querySelector('.day-map')?.remove()
   const entries=busy().filter(e=>e.date===date&&e.start&&e.end).sort((a,b)=>a.start.localeCompare(b.start))
+  for(const row of screen.querySelectorAll('.compactRow,.timeline[data-record]')){
+   row.hidden=entries.some(e=>e.id===(row.dataset.record||row.dataset.id))
+  }
   const zones=ui.brief().clashes.filter(c=>c.date===date)
   const rail=(start,end)=>'left:'+minutes(start)/14.4+'%;width:'+(minutes(end)-minutes(start))/14.4+'%'
   const bars=entries.map((e,i)=>'<i style="'+rail(e.start,e.end)+';top:'+(i*9+4)+'px"></i>').join('')
   const blocks=entries.map(e=>{
    const t=timers.get(e.id)
-   return '<section data-record="'+esc(e.id)+'"><time>'+esc(e.start+' – '+e.end)+'</time><b>'+esc(e.title)+'</b>'+(!e.shared?'<small>🔒 Private</small>':'')+
+   return '<section data-record="'+esc(e.id)+'"><time>'+esc(e.start+' – '+e.end)+'</time><button class="event-title" data-do="detail" data-id="'+esc(e.id)+'">'+esc(e.title)+'</button>'+(!e.shared?'<small>🔒 Private</small>':'')+
     (isStudy(e)?'<div class="foot"><strong data-timer="'+esc(e.id)+'"></strong>'+action('timer:'+e.id,t?.until?'Pause':t?.left?'Resume':t?'Restart':'Start')+action('complete:'+e.id,'Complete')+'</div>':'')+'</section>'
   }).join('')
   strip.insertAdjacentHTML('afterend','<div class="day-map"><div class="hours">'+[0,4,8,12,16,20,24].map(h=>'<span>'+h+'</span>').join('')+'</div><div class="tracks" style="height:'+Math.max(26,entries.length*9+8)+'px">'+bars+zones.map(c=>'<em style="'+rail(c.overlapStart,c.overlapEnd)+'"></em>').join('')+(date===iso(new Date())?'<u id="minute-line"></u>':'')+'</div>'+zones.map(c=>'<div class="clash-zone">'+esc(c.overlapStart+' – '+c.overlapEnd)+' '+action('resolve:'+c.second,'✦ Auto-Resolve Clash')+'</div>').join('')+(pending?.item.date===date?card():'')+blocks+'</div>')
@@ -244,8 +260,8 @@ export function mountSpace(ui){
     const conflict=busy().find(x=>intersects(x,e))
     return '<div><b>'+esc(e.title)+'</b><small>'+esc([e.date,e.start,e.end,...(e.tags||[])].filter(Boolean).join(' · '))+'</small>'+(conflict?'<strong>Clash with '+esc(conflict.title)+'</strong>':'')+'</div>'
    }).join('')+(items.length?'<small>'+items.length+' found · '+Math.ceil(performance.now()-start)+' ms · Private until shared</small>':draft?'Check the date, format and time zone.':'')
-  }catch{out.textContent='Cannot parse this file. Check the export format.'}
-  $('quick-review').disabled=!items.length
+  }catch{if(token!==generation)return;out.textContent='Cannot parse this file. Check the export format.'}
+  if(token===generation&&out.isConnected)$('quick-review').disabled=!items.length
  }
  function dropzone(){
   const html='<section class="relay-drop"><div class="between"><b>Quick capture</b><small>🔒 Private · on this device</small></div><textarea id="quick-text" aria-label="Paste a campus notice" maxlength="12000" rows="2" placeholder="Paste an email, WhatsApp update or drop a file…"></textarea><div class="foot">'+samples.map(([s],i)=>action('sample:'+i,s,'puck')).join('')+'</div><div id="quick-preview" aria-live="polite"></div><div class="foot"><button class="solid" id="quick-review" disabled>Review</button><label class="line">Choose file<input class="sr-file" id="quick-file" type="file" accept=".ics,.json,.eml"></label>'+action('triage','✦ Agent Deep Triage','line triage')+'</div></section>'
@@ -309,7 +325,8 @@ export function mountSpace(ui){
  document.addEventListener('click',async e=>{
   const button=e.target.closest('[data-relay]')
   if(!button)return
-  const [type,id]=button.dataset.relay.split(':')
+  const [type,...parts]=button.dataset.relay.split(':')
+  const id=parts.join(':')
   switch(type){
    case 'ask':case 'idea':case 'filter':{
     const value=id||$('intent').value.trim()

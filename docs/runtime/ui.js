@@ -1594,14 +1594,14 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     refreshProfileOptions(id);
     refreshHint();
   });
-  saveProfileBtn.addEventListener("click", () => {
-    saveCurrentProfile();
-  });
+  saveProfileBtn.addEventListener("click", () => activate());
   deleteProfileBtn.addEventListener("click", () => {
     const id = profileEl.value;
     if (!id) return;
     if(activeTurnStream)return setProfileHint("Stop the current turn first.")
     if(profileStore.profiles.find(p=>p.id===id)?.key===engine.byokKey){
+      cancel()
+      approvedKey=approvedBase=""
       saveTabByokSetup({key:"",model:"",router:""})
       engine.applyProvider({key:"",model:"",router:byokRouter})
       keyEl.value=modelEl.value=""
@@ -1657,9 +1657,10 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   tools.className="relay-discover"
   tools.append(refresh,stop,hint)
   keyEl.parentElement.after(tools,modelEl.parentElement,modelOptionsEl)
-  let controller,delay,manual=false,job
+  let controller,delay,manual=false,job,blocked=false,approvedBase="",approvedKey=""
   const cancel=()=>{
     clearTimeout(delay)
+    delay=null
     controller?.abort()
     controller=null
     job=null
@@ -1670,6 +1671,13 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     const name=providerForApiKey(engine.byokKey)?.name||"Custom"
     pill.disabled=false
     pill.textContent=engine.byokKey?'● Live · '+name+' · '+(engine.modelOverride||"Site model"):'○ Local Mode'
+    const overview=document.getElementById('overview-ai')
+    if(overview){
+      overview.disabled=false
+      overview.textContent=pill.textContent
+      overview.onclick=()=>pill.click()
+      overview.title=pill.textContent
+    }
     pill.title=pill.textContent+' · Connect AI Key'
     pill.dataset.live=String(!!engine.byokKey)
     document.documentElement.classList.toggle('relay-live',!!engine.byokKey)
@@ -1688,7 +1696,11 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     const host=new URL(base).origin
     if (manifest.allowed_peers?.includes(host) || host===location.origin || ['https://campusrelay-alpha.vercel.app','https://heetwave16.github.io'].includes(host))
       throw Error("A website or peer cannot be your model endpoint.")
-    if(!endpoint(key)&&!confirm("Send this key to "+base+" for model discovery and chat?"))throw Error("Connection cancelled.")
+    if(!endpoint(key)&&(approvedBase!==base||approvedKey!==key)){
+      if(!confirm("Send this key to "+base+" for model discovery and chat?"))throw Error("Connection cancelled.")
+      approvedBase=base
+      approvedKey=key
+    }
     return base
   }
   function lookup(fallback=false){
@@ -1704,6 +1716,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     const timeout=setTimeout(()=>active.abort(),4500)
     job=discover(key,base,active.signal).then(list=>{
       if(active!==controller||key!==keyEl.value.trim())return
+      blocked=false
       modelOptionsEl.replaceChildren(...list.map(m=>new Option(m.free?"Free / BYOK":"",m.id)))
       if(fallback){
         const next=list.find(m=>m.free && m.tools!==false && m.id!==engine.modelOverride)
@@ -1712,14 +1725,20 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
         balance.title=next?.id||"No other free model advertised"
         balance.onclick=()=>{
           if(!next){pill.click();return}
-          if(engine.byokKey!==key)return
+          if(engine.byokKey!==key||keyEl.value.trim()!==key)return
           modelEl.value=next.id
           activate()
         }
       }else if(list.length&&!manual)modelEl.value=list[0].id
       hint.textContent=list.length?list.length+" chat models · type to filter or enter a custom ID.":"No chat models listed. Enter a model ID."
     }).catch(e=>{
-      if(controller===active)hint.textContent=(e.message.startsWith("HTTP ")?e.message:"Catalog unavailable")+" · check the key or enter a custom model."
+      if(controller!==active)return
+      if(/^HTTP (401|403)$/.test(e.message)){
+        blocked=true
+        hint.textContent=e.message+" · access denied. Check the key and provider permissions."
+        return
+      }
+      hint.textContent=(e.message.startsWith("HTTP ")?e.message:"Catalog unavailable")+" · check the key or enter a custom model."
     }).finally(()=>{
       clearTimeout(timeout)
       if(controller===active){stop.hidden=true;job=null}
@@ -1727,13 +1746,16 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     return job
   }
   refresh.onclick=()=>lookup()
+  modelEl.addEventListener("focus",()=>modelEl.select())
   modelEl.addEventListener("input",()=>{manual=!!modelEl.value.trim()})
-  for(const el of [routerEl,profileEl,presetEl])el.addEventListener("change",()=>{cancel();modelOptionsEl.replaceChildren()})
+  for(const el of [routerEl,profileEl,presetEl])el.addEventListener("change",()=>{cancel();blocked=false;modelOptionsEl.replaceChildren()})
   keyEl.addEventListener("input",()=>{
     cancel()
     balance.hidden=true
     modelOptionsEl.replaceChildren()
+    blocked=false
     manual=false
+    approvedKey=approvedBase=""
     const key=keyEl.value.trim()
     const base=endpoint(key)
     hint.textContent=base?"Checking "+new URL(base).hostname:key?"Set your custom HTTPS base URL, then select Find models.":""
@@ -1741,7 +1763,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
       routerEl.value=base
       presetEl.value=providerForApiKey(key)?.name||""
       if(key.length>=10)delay=setTimeout(()=>lookup(),180)
-    }else if(key){advanced.open=true;routerEl.value="";modelEl.value=""}
+    }else if(key){advanced.open=true;if(API_KEY_PROVIDERS.some(p=>p.router===routerEl.value))routerEl.value="";modelEl.value=""}
   })
   trace.addEventListener('event',({detail})=>{
     if(detail.kind!=='otari_balance')return
@@ -1757,7 +1779,9 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     if(activeTurnStream||actionSubmissionBusy){hint.textContent="Stop the current turn first.";return}
     if(delay){clearTimeout(delay);delay=null;if(!controller)lookup()}
     const draftKey=keyEl.value.trim()
+    const checking=controller
     if(job)await job
+    if(checking!==controller||blocked)return
     if(!draftKey||draftKey!==keyEl.value.trim()){hint.textContent="Check your key.";return}
     try{
       routerEl.value=baseFor(draftKey)
