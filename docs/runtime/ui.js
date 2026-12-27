@@ -373,10 +373,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   // The Connect buttons need an https page (or this computer's own address) in its own tab.
   const canConnect = OpenRouterConnect.isAvailable();
   const canConnectOtari = OtariConnect.isAvailable();
-  const connectNames = [canConnectOtari && "Connect with Otari (US or EU)", canConnect && "Connect with OpenRouter"].filter(Boolean).join(" or ");
-  const setupMessage = connectNames
-    ? `To start, connect an AI provider. In ⚙ ${AI_MODEL_SETTINGS_LABEL}, select ${connectNames}. Or choose a provider, create a key on its site, paste it into the API key field and select Save and start. Your key is saved in this browser.`
-    : `To start, add an AI provider key. In ⚙ ${AI_MODEL_SETTINGS_LABEL}, choose a provider, create a key on its site, and paste it into the API key field. Then select Save and start. Your key is saved in this browser.`;
+  const setupMessage = 'Paste a key in AI model settings to see available models. Save and start stores it in this browser for this site.'
   const chatSlot = root.querySelector('[data-ns-slot="chat"]');
   const agentsSlot = root.querySelector('[data-ns-slot="agents"]');
   const activitySlot = root.querySelector('[data-ns-slot="activity"]');
@@ -399,7 +396,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
       <label>Provider profile
         <select id="ns-provider-preset">
           <option value="">Choose a provider profile…</option>
-          ${API_KEY_PROVIDERS.map((p) => `<option value="${escapeHtml(p.name)}">${escapeHtml(p.name)} (${escapeHtml(p.model)})</option>`).join("")}
+          ${API_KEY_PROVIDERS.map((p) => `<option value="${escapeHtml(p.name)}">${escapeHtml(p.name)}</option>`).join("")}
         </select>
       </label>
       <label>Saved setup <select id="ns-profile"></select></label>
@@ -434,7 +431,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
         <summary>Custom base URL &amp; saved profiles</summary>
         <div class="ns-settings-advanced-body">
           <label>Setup name (optional) <input id="ns-profile-name" placeholder="Local model, Google AI Studio, Groq"></label>
-          <label><span id="ns-model-label">Search models or type an ID</span> <input id="ns-model" list="ns-model-options" placeholder="Uses this site's model"></label>
+          <label><span id="ns-model-label">Search models or type an ID</span> <input id="ns-model" list="ns-model-options" placeholder="Search or enter a model ID"></label>
           <datalist id="ns-model-options"></datalist>
           <div class="ns-hint">Otari US uses https://api.otari.ai/api/v1. For tool calls try alibaba/qwen-3.5-35b-a3b. Google AI Studio keys select Gemini automatically. Use a private browser profile.</div>
           <label>Provider URL (optional) <input id="ns-router" placeholder="Uses the configured default"></label>
@@ -461,7 +458,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
       ${engine.mockLLM
         ? `<div class="ns-llmbadge mock" title="The default router is a deterministic mock — it ignores the model name. Add a real key + router in ⚙ settings.">⚠ MOCK LLM — no real model</div>`
         : needsByok
-          ? `<div class="ns-llmbadge error" title="${escapeHtml(setupMessage)}">API key required</div>`
+          ? `<div class="ns-llmbadge pending" title="${escapeHtml(setupMessage)}">Local mode</div>`
         : `<div class="ns-llmbadge pending" title="Configured router: ${escapeHtml(engine.top?.llm?.baseUrl || "")}. It will be verified by the first response.">LLM configured — awaiting verification</div>`}
       <div class="ns-breadcrumb" id="ns-breadcrumb">${escapeHtml(location.host)}</div>
       <button class="ns-devtoggle" id="ns-devtoggle" title="Show the technical execution trace">⚙ Developer</button>
@@ -1436,7 +1433,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   const applyProviderDefaults = (provider, message) => {
     formProvider = provider;
     routerEl.value = provider.router;
-    modelEl.value = provider.model;
+    modelEl.value = "";
     profileNameEl.value = provider.name;
     profileEl.value = "";
     if (message) setProfileHint(message);
@@ -1460,7 +1457,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     if (model) return isPlaceholderModel(model);
     return !everyAgentHasModel;
   };
-  // The Model field is inside the collapsed advanced settings, so open them before focusing it.
+  // The model input stays beside the key in both settings views.
   const focusModelField = () => {
     document.querySelector(".ns-settings-advanced").open = true;
     modelEl.focus();
@@ -1527,7 +1524,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     const key = keyEl.value.trim();
     const provider = providerForApiKey(key);
     if (provider && provider !== formProvider) {
-      applyProviderDefaults(provider, `${provider.name} key detected. Recommended settings are ready.`);
+      applyProviderDefaults(provider, `${provider.name} key detected. Check the available models below.`);
     } else if (!provider && key) {
       // Another provider's settings must not stay with this key, and a real key never goes
       // to the mock. Then show the Provider URL and Model fields and ask for a check.
@@ -1607,6 +1604,9 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
       keyEl.value=modelEl.value=""
       balance.hidden=true
       inUseEl.textContent="Local Mode"
+      root.querySelector(".ns-llmbadge").textContent="Local mode"
+      document.getElementById("assistant-status").textContent="Local mode. Add a key to start AI chat."
+      hint.textContent=""
       msgs.replaceChildren()
       showStatus()
     }
@@ -1696,6 +1696,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     const host=new URL(base).origin
     if (manifest.allowed_peers?.includes(host) || host===location.origin || ['https://campusrelay-alpha.vercel.app','https://heetwave16.github.io'].includes(host))
       throw Error("A website or peer cannot be your model endpoint.")
+    if(base.includes(key))throw Error("Keep keys out of the provider URL.")
     if(!endpoint(key)&&(approvedBase!==base||approvedKey!==key)){
       if(!confirm("Send this key to "+base+" for model discovery and chat?"))throw Error("Connection cancelled.")
       approvedBase=base
@@ -1758,6 +1759,8 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     approvedKey=approvedBase=""
     const key=keyEl.value.trim()
     const base=endpoint(key)
+    // A suggestion from a different account might be retired or inaccessible.
+    modelEl.value=''
     hint.textContent=base?"Checking "+new URL(base).hostname:key?"Set your custom HTTPS base URL, then select Find models.":""
     if(base){
       routerEl.value=base
@@ -1786,7 +1789,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     try{
       routerEl.value=baseFor(draftKey)
       modelEl.value=modelId(normalizeModelName(modelEl.value),routerEl.value)
-      if(!modelEl.value)throw Error("Enter a chat model or select one from the catalog.")
+      if(!modelEl.value||isPlaceholderModel(modelEl.value))throw Error("Enter a chat model or select one from the catalog.")
       if(activeTurnStream||actionSubmissionBusy)throw Error("Stop the current turn first.")
       const saved=saveCurrentProfile()
       if(!saved)return

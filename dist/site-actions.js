@@ -127,7 +127,10 @@ export function registerActions(registry) {
       },
       additionalProperties: false
     },
-    execute: ({ id, expectedVersion }) => {
+    execute: async ({ id, expectedVersion }) => {
+      const item=shared().find(e=>e.id===id&&!e.done)
+      if(!item?.date||store.version!==expectedVersion)return {ok:false,reason:'Read the current plan and select a dated shared item.'}
+      if(typeof window!=='undefined'&&!await globalThis.__campusUi?.propose?.(item,'save_to_plan'))return {ok:false,reason:'Cancelled'}
       const result = savePlan(id, expectedVersion)
       if (!result.ok) return { ok: false, reason: result.reason }
       const { entry, version, durable, conflicts } = result
@@ -157,8 +160,7 @@ export function registerActions(registry) {
       },
       additionalProperties: false
     },
-    execute: ({ rawText, source = '', shareWithAI = false, addToPlan = false }) => {
-      if(addToPlan && typeof window!=='undefined' && !window.confirm('Save this notice and add its date to your plan?\n'+rawText))return {ok:false,reason:'Cancelled'}
+    execute: async ({ rawText, source = '', shareWithAI = false, addToPlan = false }) => {
       const extracted = extractNotice(rawText, new Date(day + 'T12:00:00'))
       const candidate = prepareImport({
         ...extracted,
@@ -166,6 +168,11 @@ export function registerActions(registry) {
       })
       const err = validateEntry(candidate)
       if (err) return { ok: false, reason: err }
+      if(addToPlan){
+        if(!candidate.date)return {ok:false,reason:'Choose a date before adding this notice to the plan.'}
+        const preview={...candidate,shared:Boolean(shareWithAI)}
+        if(typeof window!=='undefined'&&!await globalThis.__campusUi?.propose?.(preview,'parse_and_add_notice'))return {ok:false,reason:'Cancelled'}
+      }
       const res = store.add(candidate)
       if (!res.ok) return { ok: false, reason: res.reason }
       res.entry.shared = Boolean(shareWithAI)

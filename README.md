@@ -2,7 +2,15 @@
 
 [Student workspace](https://campusrelay-alpha.vercel.app/) · [Opportunity Board](https://heetwave16.github.io/campusrelay/)
 
-Start with **Open workspace → Load Demo Scenario**. Seven synthetic records include a 30-minute overlap and a private appointment. Use **Ask agents → Find first issues** without a key. For chat, open **AI model settings**, paste a visitor key, review the detected provider and choose **Save and start**. Browser storage is unencrypted and accessible to scripts on the same origin. Avoid shared devices. Otari US uses `https://api.otari.ai/api/v1` and `alibaba/qwen-3.5-35b-a3b` by default. EU keys use the EU host. Gemini uses Google’s OpenAI-compatible endpoint. Model availability and billing depend on the account.
+Start with **Open workspace → Load Demo Scenario**. Seven synthetic records include a 30-minute overlap and a private appointment. Press **⌘K / Ctrl+K** to search notices or try “Find a 45m Python sprint tomorrow”. **⌘J / Ctrl+J** toggles Co-Pilot. Review the exact time and sharing label on the dashed card. Decline leaves the plan unchanged. Start or pause a timer on a study block. Timers run in the open tab.
+
+**Quick capture** in Daily brief and Inbox extracts pasted notices, ICS calendars, EML and Slack JSON locally. Check the date, tags and clashes before saving. Deep triage sends the selected text to your model only after confirmation. **Opportunities → Scout** asks before querying a separate GitHub Pages site. It gets a public language and issue label. The browser pairs results with free time locally.
+
+### Connect a model
+
+Select **Local Mode** on either site, paste your own key and review the detected destination. Discovery requests the provider's model list, prefers fast chat models with tool support, and accepts a manual ID. **Save and start** replaces the active client and clears conversation history without reloading. Stop cancels discovery or a running model request. The two sites store credentials separately in unencrypted browser storage. Scripts on the same origin can access them. Avoid shared devices.
+
+Google AI Studio uses the native catalog and the OpenAI-compatible chat endpoint. Otari US uses https://api.otari.ai/api/v1 and regional keys select the EU gateway. For Otari, look for a tool-capable model such as `alibaba/qwen-3.5-35b-a3b`. After a 402, the switch appears only if the catalog identifies another free or attached model. Account limits and upstream charges still apply. OpenRouter, Groq, Anthropic, OpenAI and confirmed custom OpenAI-compatible URLs require browser CORS support. A listed model does not guarantee inference access.
 
 ## Local edition
 

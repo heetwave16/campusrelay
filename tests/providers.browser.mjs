@@ -20,7 +20,7 @@ try{
     if(hold)return
     if(request.url().endsWith('/chat/completions'))return route.fulfill({status:402,headers,json:{error:{message:'Insufficient balance'}}})
     if(reject)return route.fulfill({status:401,headers,json:{}})
-    const data=[{id:'embedding'},{id:google?'models/flash-dynamic':'qwen-live',supports_tool_calling:true},{id:'attached',byok:true}]
+    const data=[{id:'embedding'},{id:request.url().includes('googleapis.com')?'models/flash-dynamic':'qwen-live',supports_tool_calling:true},{id:'attached',byok:true}]
     return route.fulfill({headers,json:request.url().includes('api.github.com')?{items:[]}:{data}})
    })
    await page.goto(base+(port===8787?'#workspace/brief':''))
@@ -64,6 +64,13 @@ try{
    await page.waitForFunction(()=>window.__nsweb.engine.top.llm.baseUrl.includes('groq.com'))
    assert.equal(await page.evaluate(()=>window.originalDocument),true)
    assert.equal(await page.evaluate(()=>window.__nsweb.engine.history.length),0)
+   hold=true
+   const inflight=page.waitForRequest('**/chat/completions')
+   const turn=page.evaluate(()=>window.__nsweb.engine.askFromWorkspace('Check open time'))
+   await inflight
+   await page.locator('#ns-stop').evaluate(el=>el.click())
+   await Promise.race([turn,new Promise((_,reject)=>setTimeout(()=>reject(Error('Turn did not stop')),3000))])
+   assert.equal(await page.evaluate(()=>!!window.__nsweb.engine.currentClock),false)
    await page.close()
    console.log(port,google?'Gemini':'Otari','setup, correction, storage without reload passed')
   }

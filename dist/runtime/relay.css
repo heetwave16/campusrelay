@@ -21,3 +21,13 @@ dialog.relay-connect::backdrop,dialog.relay-command::backdrop{background:#17251f
 .relay-connect [hidden],.relay-switch[hidden],#ns-stop[hidden]{display:none!important}
 #ns-stop{background:#a52d14}
 @media(max-width:720px){#ai-pill{max-width:27vw;font-size:11px;padding:7px 9px}.relay-connect .ns-settings-body input{font-size:16px!important}dialog.relay-connect{padding:18px}}
+
+.relay-connect .ns-start-actions{display:grid;grid-template-columns:1fr 1fr}
+.relay-connect #ns-apply,.relay-connect #ns-connect-openrouter{grid-column:1/-1}
+.relay-connect .ns-or{display:none}
+.relay-connect .ns-settings-body{display:flex;flex-direction:column}
+.relay-connect .ns-settings-body>label:has(#ns-key){order:-3}
+.relay-connect .relay-discover{order:-2}
+.relay-connect .ns-settings-body>label:has(#ns-model){order:-1}
+.relay-connect #ns-in-use{font-size:12px;color:#53645b}
+.relay-connect #ns-profile-hint{font-size:12px;color:#555a54}

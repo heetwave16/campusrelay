@@ -71,3 +71,8 @@ html:not(.relay-live) .triage{display:none}
 .event-title:hover{text-decoration:underline}
 .compactRow[hidden],.timeline[hidden],.compactTimeline:not(:has(.compactRow:not([hidden]))){display:none}
 [data-do=resolve]+[data-relay]{margin-left:12px}
+
+#telemetry{position:sticky;top:var(--bar);z-index:2;background:#f6f6f0ee;backdrop-filter:blur(15px);border-radius:8px;padding:6px 9px}
+#telemetry[open]{box-shadow:0 10px 24px #29281f13}
+#telemetry ol{max-height:22vh;overflow:auto}
+#trace-proposal .ghost-card{margin-top:34px}
