@@ -165,12 +165,13 @@ test('optional publisher inference proxy fails closed when unconfigured and forw
  await createHandler(8787,{})({method:'POST',url:'/api/llm/v1/chat/completions',headers:{host:'127.0.0.1:8787'},async *[Symbol.asyncIterator](){yield Buffer.from('{}')}},res501)
  assert.equal(res501.status,501)
 
+ const temporaryKey=crypto.randomUUID()
  const resOk={status:200,headers:{},writeHead(n,h){this.status=n;Object.assign(this.headers,h);return this},setHeader(k,v){this.headers[k.toLowerCase()]=v},write(c){this.body=(this.body||'')+c.toString()},end(b){if(b)this.body=(this.body||'')+b.toString()}}
- await createHandler(8787,{PUBLISHER_INFERENCE_URL:'https://router.example/v1',PUBLISHER_INFERENCE_KEY:'secret-server-key'},async(u,opts)=>{
+ await createHandler(8787,{PUBLISHER_INFERENCE_URL:'https://router.example/v1',PUBLISHER_INFERENCE_KEY:temporaryKey},async(u,opts)=>{
   assert.equal(u,'https://router.example/v1/chat/completions')
-  assert.equal(opts.headers.Authorization,'Bearer secret-server-key')
+  assert.equal(opts.headers.Authorization,'Bearer '+temporaryKey)
   return new Response('{"id":"ok"}',{status:200,headers:{'Content-Type':'application/json'}})
  })({method:'POST',url:'/api/llm/v1/chat/completions',headers:{host:'127.0.0.1:8787'},async *[Symbol.asyncIterator](){yield Buffer.from('{"model":"test"}')}},resOk)
  assert.equal(resOk.status,200)
- assert.doesNotMatch(resOk.body||'',/secret-server-key/)
+ assert.ok(!resOk.body.includes(temporaryKey))
 })

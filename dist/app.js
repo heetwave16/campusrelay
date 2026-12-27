@@ -243,7 +243,7 @@ function setupPanel(){
   [5,'Ask agents','Check deadlines and find free time.']
  ]
  const links=actions.map(([i,title,detail])=>`<button data-do="${i===2?'file':'page'}" data-id="${i}"><span class="badgeIcon">${icon(i)}</span><span><strong>${title}</strong><small>${detail}</small></span>${icon(14)}</button>`).join('')
- return panel('Set up your workspace',`<div class="shortcuts">${links}</div><div class="foot" style="margin-top:16px">${btn('loadDemo','Load Demo Scenario','','line')}</div><input hidden type="file" id="file" accept=".ics">`)
+ return panel('Set up your workspace',`<div class="shortcuts">${links}</div><div class="foot" style="margin-top:16px">${btn('loadDemo','Load Demo Scenario','','line')}<small>7 synthetic notices · 1 schedule conflict</small></div><input hidden type="file" id="file" accept=".ics">`)
 }
 function emptyState(i,title,info,action=''){
  return '<div class="emptyState"><span class="badgeIcon">'+icon(i)+'</span><h3>'+esc(title)+'</h3><p>'+esc(info)+'</p>'+action+'</div>'
@@ -337,7 +337,7 @@ function sourcesPage(){
   panel('Connect Custom MCP Server','<p>Fetch open public GitHub repository issues (no token required) or connect an approved CORS-enabled third-party MCP server after consent.</p><div class="sourceInlineForm"><input id="ghRepo" placeholder="GitHub username or owner/repo" aria-label="Public GitHub repository">'+btn('fetchGitHubRepo','Sync GitHub issues','','soft')+'</div><div class="sourceInlineForm"><input id="mcpUrl" type="url" placeholder="https://tools.example/mcp" aria-label="Third-party MCP server URL">'+btn('connectMcp','Connect MCP (asks consent)','','line')+'</div>'+mcpResultHtml)+
  '</div>'+
  '<div class="columns">'+
-  panel('Demo & data export','<p>Load an honest demo dataset with timestamps relative to today, or export your local notices and .ics calendar.</p><div class="foot">'+btn('loadDemo','Load Demo Scenario','','soft')+btn('backup','Download notices')+btn('export','Export calendar')+'</div>')+
+  panel('Demo & data export','<p>Load seven synthetic notices dated relative to today, or export your local notices and .ics calendar.</p><div class="foot">'+btn('loadDemo','Load Demo Scenario','','soft')+btn('backup','Download notices')+btn('export','Export calendar')+'</div>')+
   panel('Connect your accounts','<p role="status" id="syncStatus">Checking optional local bridge…</p><div id="providerGrid" class="providerGrid"></div>',btn('refresh','Refresh'))+
  '</div>'
 }

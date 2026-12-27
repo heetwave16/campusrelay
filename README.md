@@ -1,6 +1,12 @@
-# CampusRelay · Local edition
+# CampusRelay
 
-Open **Start CampusRelay.command** on macOS with Node 22 or newer. The independent board is included under docs/. No package install is needed for the app. The launcher verifies both manifests before opening the workspace. Stop with Control-C in the launcher window. Alternatively run `node server.mjs` from campusrelay and open http://127.0.0.1:8787. The independent opportunity board runs on http://127.0.0.1:8788. No public site is configured.
+[Student workspace](https://campusrelay-alpha.vercel.app/) · [Opportunity Board](https://heetwave16.github.io/campusrelay/)
+
+Start with **Open workspace → Load Demo Scenario**. Seven synthetic records include a 30-minute overlap and a private appointment. Use **Ask agents → Find first issues** without a key. For chat, open **AI model settings**, paste a visitor key, review the detected provider and choose **Save and start**. Browser storage is unencrypted and accessible to scripts on the same origin. Avoid shared devices. Otari US uses `https://api.otari.ai/api/v1` and `alibaba/qwen-3.5-35b-a3b` by default. EU keys use the EU host. Gemini uses Google’s OpenAI-compatible endpoint. Model availability and billing depend on the account.
+
+## Local edition
+
+Open **Start CampusRelay.command** on macOS with Node 22 or newer. The independent board is included under docs/. No package install is needed for the app. The launcher verifies both manifests before opening the workspace. Stop with Control-C in the launcher window. Alternatively run `node server.mjs` from campusrelay and open http://127.0.0.1:8787. The independent opportunity board runs on http://127.0.0.1:8788.
 
 The standalone HTML edition supports local planning and imports only. It uses its own browser storage. Use the server edition for connected accounts, agent tools and the opportunity board. Stick to one browser profile and one tab. Personal data is kept in unencrypted browser storage. Export before changing profiles or clearing site data. Source JSON exports include private content. The workspace starts empty and can migrate personal records from v2 on the same origin.
 
@@ -47,8 +53,22 @@ Apache-2.0. Cognizant AI Lab reference runtime, templates and builder licenses a
 
 ## Deployment
 
-The main branch serves two independent origins. GitHub Pages publishes docs/ at https://heetwave16.github.io/campusrelay/. Vercel runs npm run build:vercel at the repo root and serves dist/ at https://campusrelay-alpha.vercel.app/. Rebuild locally with sh rebuild.sh before running npm start if you previously built for production. The local pair listens at 127.0.0.1 on ports 8787 and 8788. There is no npm install step.
+The main branch serves two independent origins. GitHub Pages publishes docs/ at https://heetwave16.github.io/campusrelay/. Vercel runs npm run build:vercel at the repo root and serves dist/ at https://campusrelay-alpha.vercel.app/. Both builds write production URLs. The development server substitutes loopback URLs in memory. The local pair listens at 127.0.0.1 on ports 8787 and 8788. There is no npm install step.
 
 No hosted tokens are needed. Ask agents → AI model settings offers Otari and visitor-owned keys including Google AI Studio. Keep personal keys out of Git, public build variables, chat, and URLs. The local optional inference proxy is for a trusted device. Do not turn it into a public relay without authentication, per-user limits and cost controls.
 
 Smoke test in an empty browser profile. Open Ask agents, decline a board request, then allow a new one. Verify the peer manifest, network and search_board receipt in Developer. Exercise the four guardrails. Test loading the demo, resolving its 30-minute collision, undoing focus mode and exporting an accepted study session. Use the official conformance checker on both URLs with a test credential before judging.
+
+## Reusable Open Agentic Web Tooling
+
+Copy [preflight.mjs](tools/preflight.mjs) into any repository with JSON networks and run from its root with Node 22+. No dependencies, credentials or network required.
+
+```sh
+node tools/preflight.mjs dist docs
+# For a single site
+node tools/preflight.mjs public
+```
+
+Each output directory needs an agent-manifest.json. The CLI checks front agents, tool references, injection guidance, closed HTTPS peers and literal bridge caller lists. It scans output and tracked files for common credential patterns, prints paths without matching values and exits 1 on findings or 2 on missing arguments. It does not inspect Git history, unpack archives, evaluate computed policies or replace the [official conformance checker](https://github.com/cognizant-ai-labs/agentic-web/tree/main/conformance).
+
+For the browser tests, start `npm start` in one terminal. In another, install `npm install --no-save --package-lock=false playwright@1.56.1`, set `CHROME` to the Chrome executable path and run `node tests/browser.mjs && node tests/providers.browser.mjs`. GitHub responses and model catalogs are fixtures. The two origins, registry, action dialogs, storage, calendar download and bridge messages are real.
