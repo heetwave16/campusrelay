@@ -124,8 +124,12 @@
     <section class="assistant" id="assistant" hidden>
       <div class="kicker">Agent network</div>
       <h2>Ask CampusRelay</h2>
-      <p>Ask about a course, a deadline or a scheduling conflict. Your model provider receives the chat and any records it reads. Allow access individually when editing each notice.</p>
+      <p>Ask about a course, a deadline or a scheduling conflict. Use Sources for private material. Your model provider receives the chat and any records it reads. Allow access individually when editing each notice.</p>
       <p id="assistant-status" role="status">Loading browser agents…</p>
+      <div class="foot"><select aria-label="Board language" id="board-language"></select>
+        <button hidden class="line" type="button" id="lookup-board">Find first issues · no AI key</button></div>
+      <p id="board-output" role="status"></p>
+      <div id="local-matches"  aria-live="polite"></div>
       <div id="agent-app">
         <div data-ns-slot="header"></div>
         <div class="assistant-panels"><div data-ns-slot="chat"></div><div data-ns-slot="agents"></div></div>

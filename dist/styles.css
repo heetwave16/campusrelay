@@ -46,7 +46,24 @@ p{font-size:15px;line-height:1.52;margin:10px 0}small{font-size:14px;display:blo
 .railbottom{margin-top:auto;padding-top:28px}.railbottom button{border-top:var(--rule);height:64px;padding:0 26px}
 html{overflow-x:clip;font-variant-numeric:tabular-nums}
 @media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
-#workspace{display:grid;grid-template-columns:var(--rail) minmax(0,1fr);min-height:100svh;view-timeline-name:--work-read;outline:none;background:var(--paper)}
+#workspace{display:grid;grid-template-columns:var(--rail) minmax(0,1fr);min-height:100svh;view-timeline-name:--work-read;outline:none;background:var(--paper);scroll-margin-top:0}
+#intro.docked .introBar{opacity:0;transform:translateY(-100%);pointer-events:none}
+.compactTimeline{display:flex;flex-direction:column;gap:6px;max-height:152px;overflow-y:auto;border-top:var(--rule);padding-top:10px}
+.compactRow{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:7px 9px;border-radius:6px;background:var(--paper);border:1px solid transparent;font-size:13px}
+.compactRow:hover{border-color:var(--ink);background:var(--stock)}
+.compactRow .time{flex:none;font-size:11px;padding-top:0}
+.compactRow .compactTitle{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+.compactRow .tag{flex:none;font-size:10px;padding:2px 5px}
+.focusModeBar{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:22px;padding:12px 16px;background:var(--surface);border:var(--rule);border-radius:10px}
+.focusModeBar .tabs{margin:0;padding:0;border:0}
+.focusModeBar .modeReason{margin:0 0 0 auto;font-size:12px;color:var(--press);font-weight:600}
+.spotlightPanel{border-left:4px solid var(--accent)!important;padding-left:18px!important}
+.spotlightFocus{border-top:3px solid var(--accent)!important;background:#fae7de!important}
+.conflictSummary{font:600 12px/1.4 var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--press);margin-bottom:8px}
+.sourceInlineForm{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.sourceInlineForm input{flex:1 1 200px}
+.slotMatchNote{font-size:13px;color:var(--press);font-weight:600;margin:0 0 8px}
+.mcpToolsList{margin-top:10px;padding:8px 10px;background:var(--stock);border-radius:6px}
 main{min-width:0}
 .wrap{max-width:calc(var(--measure) + 2 * var(--gutter));padding:0 var(--gutter) 80px;margin:auto}
 .topbar,.between,.tools,.trail,.foot,.tabs,.weekNav,.lead time,.studyLabel{display:flex;align-items:center;gap:10px}
@@ -351,7 +368,7 @@ input:focus-visible,textarea:focus-visible,select:focus-visible{outline-offset:1
 /* Cover and product tour */
 #intro{--inset:clamp(28px,6vw,136px);--nav-height:80px;--sheet:var(--paper);background:var(--sheet);isolation:isolate}
 .introBar,.wordmark,.introBar nav,.enter,.explore,.explore span,.overline,.nextStep,.sampleLabel{display:flex;align-items:center}
-.introBar{position:sticky;top:0;z-index:4;height:var(--nav-height);padding:0 var(--inset);justify-content:space-between;border-bottom:1px solid #1918141a;background:var(--paper)}
+.introBar{position:sticky;top:0;z-index:4;height:var(--nav-height);padding:0 var(--inset);justify-content:space-between;border-bottom:1px solid #1918141a;background:var(--paper);transition:opacity 200ms ease,transform 200ms ease}
 .wordmark{font-size:24px;font-weight:700;letter-spacing:-.06em;gap:10px}
 .wordmark .mark{width:35px;height:35px}
 .introBar nav{gap:clamp(28px,3vw,62px);font-size:14px;font-weight:500;letter-spacing:-.015em}

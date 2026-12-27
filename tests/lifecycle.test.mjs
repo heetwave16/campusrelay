@@ -17,12 +17,16 @@ test('no connector credentials are mirrored into model cookies',()=>{
  globalThis.location={hostname:'127.0.0.1'}
  assert.equal(canUseByokCookie(),false)
 })
-test('network routing is local and peer action policies are closed',async()=>{
+test('network routing matches the configured peer and peer action policies are closed',async()=>{
  const read=async p=>JSON.parse(await readFile(new URL(p,import.meta.url),'utf8'))
  const main=await read('../dist/agent-manifest.json')
- assert.deepEqual(main.allowed_peers,['http://127.0.0.1:8788'])
+ const links=await read('../dist/links.json')
+ const ref=new URL(links.networks.campus_relay.opportunity_board)
+ assert.ok(ref.pathname.endsWith('/opportunity_board'))
+ assert.ok(ref.protocol==='https:'||['127.0.0.1','localhost'].includes(ref.hostname))
+ assert.deepEqual(main.allowed_peers,[ref.origin])
  assert.equal(main.peer_policy.mode,'closed')
- const peer=await read('../../campusrelay-peer/dist/agent-manifest.json')
+ const peer=await read('../docs/agent-manifest.json')
  assert.deepEqual(peer.allowed_peers,[])
  assert.equal(peer.peer_policy.mode,'closed')
 })

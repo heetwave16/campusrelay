@@ -4,9 +4,36 @@ import {readFile} from 'node:fs/promises'
 import {resolve,extname} from 'node:path'
 import {fileURLToPath,pathToFileURL} from 'node:url'
 import {createAPI} from './auth.mjs'
-const types={'.css':'text/css','.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'text/javascript','.json':'application/json','.txt':'text/plain','.svg':'image/svg+xml','.zip':'application/zip'}
+const types={'.css':'text/css','.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'text/javascript','.json':'application/json','.txt':'text/plain','.svg':'image/svg+xml','.zip':'application/zip','.webp':'image/webp'}
+
+async function proxyPublisherInference(req,url,env,request){
+ const upstreamBase=(env.PUBLISHER_INFERENCE_URL||'').trim().replace(/\/$/,'')
+ const upstreamKey=(env.PUBLISHER_INFERENCE_KEY||'').trim()
+ if(!upstreamBase||!upstreamKey){
+  return Response.json({error:'Publisher-configured default inference is not enabled on this host. Configure an AI provider key in AI model settings.'},{status:501})
+ }
+ const sub=url.pathname.replace(/^\/api\/llm(?:\/v1)?/,'')
+ if(!['/chat/completions','/models'].includes(sub)||!['GET','POST'].includes(req.method)){
+  return Response.json({error:'Unsupported inference route.'},{status:404})
+ }
+ const chunks=[]
+ for await (const chunk of req)chunks.push(chunk)
+ const body=req.method==='POST'?Buffer.concat(chunks):undefined
+ const upstreamResp=await request(upstreamBase+sub,{
+  method:req.method,
+  headers:{'Content-Type':'application/json',Authorization:'Bearer '+upstreamKey},
+  body,
+  redirect:'error',
+  signal:AbortSignal.timeout(45000)
+ })
+ const headers=new Headers({'Cache-Control':'no-store'})
+ const ct=upstreamResp.headers.get('content-type')
+ if(ct)headers.set('Content-Type',ct)
+ return new Response(upstreamResp.body,{status:upstreamResp.status,headers})
+}
+
 export function createHandler(port,env=process.env,request=fetch){
- const root=fileURLToPath(new URL(port===8787?'./dist/':'../campusrelay-peer/dist/',import.meta.url))
+ const root=fileURLToPath(new URL(port===8787?'./dist/':'./docs/',import.meta.url))
  const host='127.0.0.1:'+port,api=createAPI(env,request)
  return async (req,res)=>{
   res.setHeader('Cache-Control','no-store')
@@ -18,6 +45,16 @@ export function createHandler(port,env=process.env,request=fetch){
    const url=new URL(req.url,'http://'+host),path=url.pathname
    if(url.host!==host)return res.writeHead(403).end()
    if(!path.startsWith('/bridge/'))res.setHeader('X-Frame-Options','SAMEORIGIN')
+   if(path.startsWith('/api/llm/')){
+    if(port!==8787)return res.writeHead(403).end()
+    const response=await proxyPublisherInference(req,url,env,request)
+    res.writeHead(response.status,Object.fromEntries(response.headers))
+    if(response.status>=400||!(response.headers.get('content-type')||'').includes('text/event-stream')){
+     return res.end(Buffer.from(await response.arrayBuffer()))
+    }
+    for await (const chunk of response.body)res.write(chunk)
+    return res.end()
+   }
    if(/^\/(auth|sync)\//.test(path)){
     if(port!==8787||!['POST','GET'].includes(req.method))return res.writeHead(403).end()
     const response=await api(new Request(url,{headers:req.headers,method:req.method}))

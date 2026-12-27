@@ -5,7 +5,7 @@ export PEER_URL="${PEER_URL:-http://127.0.0.1:8788/opportunity_board}"
 node create-network.mjs
 node tools/scripts/build_network.mjs dist/*.hocon --manifest dist/agent-manifest.json --runtime dist/runtime
 node tools/scripts/build_network.mjs dist/*.hocon --manifest dist/agent-manifest.json --runtime dist/runtime --check
-peer_dir=../campusrelay-peer/dist
+peer_dir=docs
 if [ -d "$peer_dir" ] && [ -f "$peer_dir/agent-manifest.json" ]; then
  peer_runtime="$peer_dir/runtime"
  if [ ! -d "$peer_runtime" ]; then

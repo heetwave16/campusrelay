@@ -1,19 +1,31 @@
-import {store,prefs,persist,visible,day} from './board.js'
-import {courseList,prepareImport,calendarText,extractNotice,validateEntry,cleanEntry,slots,shift,personalBrief,parseCalendar,minutes,clock,safeUrl} from './core.js'
+import {store,prefs,persist,visible,day,workspaceState,priorMode,undoWorkspaceMode,setWorkspaceMode,loadDemoScenario} from './board.js'
+import {courseList,prepareImport,calendarText,extractNotice,validateEntry,cleanEntry,slots,shift,personalBrief,parseCalendar,parseEml,minutes,clock,safeUrl,findStudySlots} from './core.js'
 import {CATEGORIES} from './data.js'
+import {peerURL} from './peer-config.js'
+import {McpClient} from './runtime/mcp.js'
+
 const $=id=>document.getElementById(id)
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
+const plural=(n,word)=>`${n} ${word}${n===1?'':'s'}`
 const dateText=(date,opts={day:'numeric',month:'short'})=>date?new Date(date+'T12:00:00').toLocaleDateString('en-GB',opts):'No date'
 const relative=d=>d===day?'Today':d===shift(day,1)?'Tomorrow':dateText(d)
 const btn=(action,label,id='',cls='line')=>'<button type="button" class="'+cls+'" data-do="'+action+'" data-id="'+esc(id)+'">'+esc(label)+'</button>'
 const link=(url,label)=>safeUrl(url)?'<a class="line" rel="noopener noreferrer" target="_blank" href="'+esc(safeUrl(url))+'">'+esc(label)+' ↗</a>':''
 const get=id=>store.entries.find(e=>e.id===id)
+const activePeerURL=()=>(typeof globalThis!=='undefined'&&globalThis.__campusLinks?.opportunity_board)||peerURL||''
 const pages=['Daily brief','Inbox','My plan','Opportunities','Resources','Ask agents','Sources','Courses']
-let subject='',page=0,date=day,filter='All',q='',toastTimer,batch=[],draft=null
+let subject='',page=(()=>{try{const p=Number(sessionStorage.getItem('campusrelay-page'));return Number.isInteger(p)&&p>=0&&p<=7?p:0}catch{return 0}})(),date=day,filter='All',q='',toastTimer,batch=[],draft=null
+const saveTabPage=()=>{try{sessionStorage.setItem('campusrelay-page',String(page))}catch{}}
+let mcpServerTools=[]
 const modal=$('modal')
 modal.addEventListener?.('close',()=>{
  if(!modal.open){batch=[];draft=null;$('inside').innerHTML='';$('modal-title').textContent=''}
 })
+if(typeof globalThis!=='undefined'){
+ globalThis.__campusUi={
+  setPage(next){page=Math.max(0,Math.min(pages.length-1,Number(next)||0));render();openWorkspace();}
+ }
+}
 // Reuse the same navigation and delegated actions inside a native modal on small screens.
 if(window.matchMedia){
  const drawer=$('navDrawer'),rail=document.querySelector('.rail')
@@ -37,18 +49,26 @@ function show(title,html){$('modal-title').textContent=title;$('inside').innerHT
 function change(){store.version++;persist()}
 function row(e,agenda=false){
  const saved=store.plan.includes(e.id),local=e.id.startsWith('local-')
- return '<article class="item '+(agenda?'timeline':'')+'">'+(agenda?'<span class="time">'+(e.start||'All day')+'</span>':'<button class="boxcheck '+(e.done?'checked':'')+'" aria-label="'+esc((e.done?'Reopen ':'Complete ')+e.title)+'" data-do="done" data-id="'+esc(e.id)+'">'+(e.done?'✓':'')+'</button>')+'<div class="grow"><div class="between"><span class="tag '+e.category+'">'+e.category+'</span><span class="when">'+(e.date?relative(e.date)+(e.start?' · '+e.start+(e.end?'–'+e.end:''):''):'')+'</span></div><h3>'+btn('detail',e.title,e.id,'title')+'</h3><small>'+esc(e.source)+(local?(e.shared?' · AI enabled':' · Private'):'')+'</small><div class="foot">'+(e.date&&!e.done?btn('toggle',saved?'Remove from plan':'Add to plan',e.id,saved?'line':'soft'):'')+link(e.url,'Source')+btn('detail','Details',e.id,'jump')+'</div></div></article>'
+ return '<article class="item '+(agenda?'timeline':'')+'">'+(agenda?'<span class="time">'+(e.start||'All day')+'</span>':'<button class="boxcheck '+(e.done?'checked':'')+'" aria-label="'+esc((e.done?'Reopen ':'Complete ')+e.title)+'" data-do="done" data-id="'+esc(e.id)+'">'+(e.done?'✓':'')+'</button>')+'<div class="grow"><div class="between"><span class="tag '+e.category+'">'+e.category+'</span><span class="when">'+(e.date?relative(e.date)+(e.start?' · '+e.start+(e.end?'–'+e.end:''):''):'')+'</span></div><h3>'+btn('detail',e.title,e.id,'title')+'</h3><small>'+esc(e.source)+(e.room?' · '+esc(e.room):'')+(local?(e.shared?' · AI enabled':' · Private'):'')+'</small><div class="foot">'+(e.date&&!e.done?btn('toggle',saved?'Remove from plan':'Add to plan',e.id,saved?'line':'soft'):'')+link(e.url,'Source')+btn('detail','Details',e.id,'jump')+'</div></div></article>'
+}
+function compactAgendaRows(list,dateValue){
+ if(!list.length)return `<div class="free">${icon(10)}No plans for ${dateValue===day?'today':dateText(dateValue)}</div>`
+ return '<div class="compactTimeline">'+list.map(e=>`<button type="button" class="compactRow" data-do="detail" data-id="${esc(e.id)}"><span class="time">${esc(e.start?`${e.start}–${e.end}`:'All day')}</span><span class="compactTitle">${esc(e.title)}</span><span class="tag ${e.category}">${e.category}</span></button>`).join('')+'</div>'
 }
 const rows=(arr,empty='Nothing here yet.',agenda=false)=>arr.map(e=>row(e,agenda)).join('')||'<p class="empty">'+esc(empty)+'</p>'
-const panel=(title,body,action='')=>'<section class="panel"><div class="between"><h2>'+esc(title)+'</h2>'+action+'</div>'+body+'</section>'
+const panel=(title,body,action='',cls='')=>'<section class="panel'+(cls?' '+cls:'')+'"><div class="between"><h2>'+esc(title)+'</h2>'+action+'</div>'+body+'</section>'
 const brief=()=>personalBrief(visible(),store.plan,day,prefs.interests)
-function conflictsHTML(b){return b.clashes.map(p=>'<section class="alert"><b>'+relative(p.date)+' · '+(minutes(p.overlapEnd)-minutes(p.overlapStart))+' min overlap</b><p>'+esc(p.firstTitle)+' and '+esc(p.secondTitle)+' overlap from '+p.overlapStart+' to '+p.overlapEnd+'.</p>'+btn('resolve','Review options',p.first+'|'+p.second,'jump')+'</section>').join('')}
-function planner(){
+function conflictsHTML(b){
+ if(!b.clashes.length)return ''
+ const banner=`<div class="conflictSummary">${plural(b.clashes.length,'overlap')} detected in your plan</div>`
+ return banner+b.clashes.map(p=>'<section class="alert"><b>'+relative(p.date)+' · '+(minutes(p.overlapEnd)-minutes(p.overlapStart))+' min overlap</b><p>'+esc(p.firstTitle)+' and '+esc(p.secondTitle)+' overlap from '+p.overlapStart+' to '+p.overlapEnd+'.</p>'+btn('resolve','Review options',p.first+'|'+p.second,'jump')+'</section>').join('')
+}
+function planner(compact=false){
  const days=Array.from({length:7},(_,i)=>shift(date,-((new Date(date+'T12:00').getDay()+6)%7)+i))
  const list=visible().filter(e=>store.plan.includes(e.id)&&e.date===date&&!e.done).sort((a,b)=>a.start.localeCompare(b.start))
  const controls=`<div class="weekNav">${btn('today','Today')}<button class="iconbtn" data-do="week" data-id="-7" aria-label="Previous week">${icon(8)}</button><button class="iconbtn" data-do="week" data-id="7" aria-label="Next week">${icon(9)}</button></div>`
  const week=days.map(d=>`<button data-do="day" data-id="${d}" aria-pressed="${date===d}" aria-label="${dateText(d,{weekday:'long',day:'numeric',month:'long'})}" class="${date===d?'active':''}">${dateText(d,{weekday:'short'})}<b>${Number(d.slice(-2))}</b></button>`).join('')
- const agenda=list.length?rows(list,'',true):`<div class="free">${icon(10)}No plans for ${date===day?'today':dateText(date)}</div>`
+ const agenda=compact?compactAgendaRows(list,date):(list.length?rows(list,'',true):`<div class="free">${icon(10)}No plans for ${date===day?'today':dateText(date)}</div>`)
  return panel(dateText(date,{month:'long',year:'numeric'}),`<div class="days">${week}</div>${agenda}<div class="foot schedule"><button class="soft" data-do="schedule" data-id="${date}">${icon(11)} Schedule an item</button>${store.plan.length?btn('export','Export calendar'):''}</div>`,controls)
 }
 // Only the calendar changes on date navigation. Keep the rail, feed and search DOM in place.
@@ -59,18 +79,19 @@ function selectDate(next,trigger){
  if(!calendar?.querySelector)return render()
  const sameWeek=!!calendar.querySelector(`[data-do="day"][data-id="${date}"]`)
  const restore=trigger===document.activeElement
- calendar.outerHTML=planner()
+ const isCompact=!!trigger.closest('#pulse')
+ calendar.outerHTML=planner(isCompact)
  const strip=document.querySelector('#screen .days')
- const panel=strip.parentElement
+ const panelEl=strip.parentElement
  if(restore){
   const {do:action,id}=trigger.dataset
-  panel.querySelector(`[data-do="${action}"][data-id="${id}"]`)?.focus({preventScroll:true})
+  panelEl.querySelector(`[data-do="${action}"][data-id="${id}"]`)?.focus({preventScroll:true})
  }
  if(date===previous)return
  const offset=date>previous?18:-18
  if(sameWeek) reveal(strip.querySelector('.active'),0,0,0.85)
  else reveal(strip,offset,0)
- reveal(panel.querySelector('.free,.timeline'),0,5)
+ reveal(panelEl.querySelector('.free,.timeline,.compactTimeline'),0,5)
 }
 
 const motionPreference=window.matchMedia?.('(prefers-reduced-motion: reduce)')
@@ -81,7 +102,6 @@ function reveal(el,x=0,y=10,scale=1,delay=0){
   {opacity:1,transform:'translate(0,0) scale(1)'}
  ],{duration:320,delay,easing:'cubic-bezier(.16,1,.3,1)',fill:'backwards'})
 }
-// Run ambient motion only where the art is visible. Rebind when render replaces the screen.
 const artObserver=typeof IntersectionObserver==='undefined'?null:new IntersectionObserver(entries=>{
  for(const entry of entries)entry.target.classList.toggle('inView',entry.isIntersecting)
 })
@@ -113,7 +133,8 @@ function orbitPrint(){
 function focus(b,pick=suggestedSlot(b)){
  if(!pick)return ''
  let task=b.ranked.find(e=>e.category==='Academic'&&e.date>=pick.date&&(!e.start||e.date!==pick.date||e.start>=pick.end))
- return `<section class="panel focus">
+ const highlight=workspaceState.mode==='exam_crunch'?' spotlightFocus':''
+ return `<section class="panel focus${highlight}">
    <div class="studyLabel">${icon(12)} Suggested study block</div>
    <h2>${pick.start} – ${pick.end}</h2>
    <small>${relative(pick.date)} · 45 min</small>
@@ -123,10 +144,9 @@ function focus(b,pick=suggestedSlot(b)){
 }
 function inbox(){
  let list=visible().filter(e=>(filter==='All'&&!e.done||filter==='Completed'&&e.done||filter==='Recent'&&e.added&&Date.now()-e.added<259200000||filter===e.category&&!e.done)&&q.toLowerCase().split(/\s+/).every(t=>[e.title,e.source,e.detail,...e.tags].join(' ').toLowerCase().includes(t)))
- if(!visible().length)return emptyState(1,'Your inbox is ready','Bring in notices from an account or file.',btn('page','Open sources','6','soft'))
+ if(!visible().length)return emptyState(1,'Your inbox is ready','Bring in notices from a calendar file, email, GitHub feed, or paste a message.',btn('page','Open sources','6','soft'))
  return rows(list,'No matches. Try another filter or import a notice.')
 }
-import {peerURL} from './peer-config.js'
 // Each glyph has an ink contour and, where useful, a second accent stroke.
 const glyphs=[
  ['M4 4.5A1.5 1.5 0 0 1 5.5 3h11A1.5 1.5 0 0 1 18 4.5V19a2 2 0 0 0 2 2H6a2 2 0 0 1-2-2ZM18 8h3.5v11.5A1.5 1.5 0 0 1 20 21M7.5 13h7m-7 3.5H12','M7.5 7h7v2.5h-7z'],
@@ -149,7 +169,6 @@ function icon(i){
  const [line,accent]=glyphs[i]
  return `<svg class="glyph" aria-hidden="true" width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="${line}"/>${accent?`<path class="detailStroke" d="${accent}"/>`:''}</svg>`
 }
-// The folded note rests at the end of its route between short passes.
 const loopPath='M6 157C69 163 159 91 119 76C78 61 94 157 176 101Q201 84 237 51'
 function flightPrint(tour=false){
  return `<svg class="flight" viewBox="0 0 300 180" aria-hidden="true" fill="none">
@@ -167,9 +186,24 @@ function flightPrint(tour=false){
    </g>
  </svg>`
 }
+function focusModeBar(){
+ const modes=[
+  ['default','Standard'],
+  ['exam_crunch','Exam Crunch'],
+  ['conflict_triage','Conflict Triage'],
+  ['opportunity_discovery','Opportunity Discovery']
+ ]
+ return `<div class="focusModeBar" role="region" aria-label="Workspace focus mode">
+   <span class="kicker" style="margin:0">Focus mode</span>
+   <div class="tabs">${modes.map(([id,label])=>btn('focusMode',label,id,workspaceState.mode===id?'active':'')).join('')}</div>
+   ${priorMode?btn('undoMode','Undo'):''}
+   ${workspaceState.reason?`<small class="modeReason">${esc(workspaceState.reason)}</small>`:''}
+ </div>`
+}
 function startPanel(title,b,pick,empty){
  const count=b.timeline.filter(e=>e.date===day).length
- const status=count?`${count} ${count===1?'plan':'plans'} today`:'No plans today'
+ const status=count?`${plural(count,'plan')} today`:'No plans today'
+ const overlapNote=b.clashes.length?`<a href="#pulse" data-do="jumpToday">${icon(2)}${plural(b.clashes.length,'overlap')}</a>`:''
  const now=new Date()
  const hour=now.getHours()
  const next=b.timeline.find(e=>e.date!==day||!e.end||minutes(e.end)>hour*60+now.getMinutes())
@@ -183,6 +217,7 @@ function startPanel(title,b,pick,empty){
    </div>
    <div class="summary">
      <a href="#pulse" data-do="jumpToday">${icon(2)}${status}</a>
+     ${overlapNote}
      ${pick?`<a href="#study">${icon(12)}Study block ${pick.date===day?'':'tomorrow '}${pick.start}–${pick.end}</a>`:''}
    </div>
  </header>
@@ -207,7 +242,7 @@ function setupPanel(){
   [5,'Ask agents','Check deadlines and find free time.']
  ]
  const links=actions.map(([i,title,detail])=>`<button data-do="${i===2?'file':'page'}" data-id="${i}"><span class="badgeIcon">${icon(i)}</span><span><strong>${title}</strong><small>${detail}</small></span>${icon(14)}</button>`).join('')
- return panel('Set up your workspace',`<div class="shortcuts">${links}</div><input hidden type="file" id="file" accept=".ics">`)
+ return panel('Set up your workspace',`<div class="shortcuts">${links}</div><div class="foot" style="margin-top:16px">${btn('loadDemo','Load Demo Scenario','','line')}</div><input hidden type="file" id="file" accept=".ics">`)
 }
 function emptyState(i,title,info,action=''){
  return '<div class="emptyState"><span class="badgeIcon">'+icon(i)+'</span><h3>'+esc(title)+'</h3><p>'+esc(info)+'</p>'+action+'</div>'
@@ -229,7 +264,7 @@ function sourceGrid(waiting=false){
  return providers.map(([id,description])=>{
  const state=providerState.find(x=>x.id===id)
  const action=waiting?'<small>Checking…</small>':state?.configured?btn('sync',syncing===id?'Fetching…':'Fetch',id,'soft'):state?.oauth?'<a class="line" href="/auth/'+id+'">Connect</a>':btn('setup','Setup',id)
- return '<article class="source"><div class="between"><span class="badgeIcon">'+icon(id.includes('Calendar')?2:id==='Slack'?16:id==='Classroom'?7:id==='Drive'?4:id==='GitHub'?17:15)+'</span>'+action+'</div><h3>'+esc(state?.label||providerNames[id])+'</h3><small>'+description+'</small><p class="connection '+(state?.configured?'ready':'')+'">'+(waiting?'Checking setup':state?.configured?'Configured':state?.oauth?'Sign-in required':'Setup required')+'</p>'+(state?.configured&&id==='Slack'?'<input id="slackChannel" autocomplete="off" placeholder="Channel ID" maxlength="32" aria-label="Slack channel ID">':'')+(state?.configured&&state.oauth?btn('disconnect','Disconnect',id,'jump'):'')+'</article>'
+ return '<article class="source"><div class="between"><span class="badgeIcon">'+icon(id.includes('Calendar')?2:id==='Slack'?16:id==='Classroom'?7:id==='Drive'?4:id==='GitHub'?17:15)+'</span>'+action+'</div><h3>'+esc(state?.label||providerNames[id])+'</h3><small>'+description+'</small><p class="connection '+(state?.configured?'ready':'')+'">'+(waiting?'Checking setup':state?.configured?'Configured':state?.oauth?'Sign-in required':'Optional bridge')+'</p>'+(state?.configured&&id==='Slack'?'<input id="slackChannel" autocomplete="off" placeholder="Channel ID" maxlength="32" aria-label="Slack channel ID">':'')+(state?.configured&&state.oauth?btn('disconnect','Disconnect',id,'jump'):'')+'</article>'
  }).join('')
 }
 async function checkSources(){
@@ -239,28 +274,36 @@ async function checkSources(){
  el.innerHTML=sourceGrid(true)
  try{
  if(!localService())throw Error()
- const response=await fetch('/sync/status',{headers:{'X-CampusRelay':'review'},signal:AbortSignal.timeout(6500)})
+ const response=await fetch('/sync/status',{headers:{'X-CampusRelay':'review'},signal:AbortSignal.timeout(4500)})
  if(!response.ok)throw Error()
  const result=await response.json()
  if(!Array.isArray(result.providers))throw Error()
  if(serial!==statusSerial)return
  providerState=result.providers
- status.textContent='Select Fetch to check access and review the latest records. Nothing is imported automatically.'
+ status.textContent='Optional local bridge detected. Select Fetch to review records (nothing imports automatically).'
  }catch{
  if(serial!==statusSerial)return
- status.textContent=localService()?'Could not reach the private service. Check that it is running, then refresh.':'Open the hosted app or run the private server to connect accounts. You can still import files here.'
+ status.textContent='Static HTTPS mode active — zero server credentials needed. Use the browser-native & MCP sources above, or run the optional local bridge (`node server.mjs`) for OAuth sync.'
  }
  el.innerHTML=sourceGrid()
 }
 function setup(id){
  const item=providers.find(p=>p[0]===id)
  if(!item)return
- show('Set up '+providerNames[id],'<p>This site has no sign-in configured for this source. Ask the host to enable it or use a private server on your own computer. Keep credentials out of notices and chat.</p><ol><li>Grant read access for '+esc(item[3])+'.</li><li>Set <code>'+esc(item[2])+'</code> in the server environment.</li><li>Start <code>node server.mjs</code> from the campusrelay folder. Visit <code>http://127.0.0.1:8787</code> and open Sources.</li></ol><p>Browser data is stored separately for each site. Export your notices before switching.</p>'+btn('close','Got it','','solid'))
+ show('Set up '+providerNames[id]+' (Optional Bridge)','<p>CampusRelay runs 100% in the browser on static HTTPS hosts without OAuth. To optionally use '+esc(providerNames[id])+' via a private local/hosted bridge:</p><ol><li>Grant read access for '+esc(item[3])+'.</li><li>Set <code>'+esc(item[2])+'</code> in the private bridge environment.</li><li>Start <code>node server.mjs</code> and open Sources.</li></ol>'+btn('close','Got it','','solid'))
 }
 function sourcesPage(){
- return panel('Account connections','<p role="status" id="syncStatus">Checking local connections…</p><div id="providerGrid" class="providerGrid"></div>',btn('refresh','Refresh'))+
- '<div class="columns">'+panel('Import notices','<p>Choose an iCalendar file, Slack JSON export or downloaded notices. Review up to 200 items from files under 2 MB. Recurring or unsupported events may be skipped.</p><div class="foot">'+btn('file','Choose file','','soft')+'<input hidden type="file" id="file" accept=".ics,.json">'+btn('import','Paste a message')+'</div>')+
- panel('Export your data','<p>Downloads include private records. Keep them in a safe place. Exported notices do not include your preferences or plan membership.</p><div class="foot">'+btn('backup','Download notices')+btn('export','Export calendar')+'</div>')+'</div>'
+ const mcpResultHtml=mcpServerTools.length
+  ? `<div class="mcpToolsList"><small>Discovered MCP tools: ${mcpServerTools.map(t=>esc(t.name)).join(', ')}</small></div>`
+  : ''
+ return '<div class="columns">'+
+  panel('Browser-native imports (works everywhere)','<p>Import .ics calendars, Slack JSON exports, .eml emails, or paste notices directly in your browser. Files under 2 MB are parsed locally with review before saving.</p><div class="foot">'+btn('file','Choose .ics / .json / .eml','','soft')+'<input hidden type="file" id="file" accept=".ics,.json,.eml,.txt">'+btn('import','Paste a message')+'</div><div class="sourceInlineForm"><input id="icsUrl" type="url" placeholder="https://calendar.example/schedule.ics" aria-label="Public .ics calendar URL">'+btn('fetchIcsUrl','Sync .ics URL','','line')+'</div>')+
+  panel('Public GitHub & MCP sources (Spec §3.1)','<p>Fetch open public GitHub repository issues (no token required) or connect an approved CORS-enabled third-party MCP server after consent.</p><div class="sourceInlineForm"><input id="ghRepo" placeholder="owner/repo (e.g. mozilla-ai/otari)" aria-label="Public GitHub repository">'+btn('fetchGitHubRepo','Sync GitHub issues','','soft')+'</div><div class="sourceInlineForm"><input id="mcpUrl" type="url" placeholder="https://tools.example/mcp" aria-label="Third-party MCP server URL">'+btn('connectMcp','Connect MCP (asks consent)','','line')+'</div>'+mcpResultHtml)+
+ '</div>'+
+ '<div class="columns">'+
+  panel('Demo & data export','<p>Load an honest demo dataset with timestamps relative to today, or export your local notices and .ics calendar.</p><div class="foot">'+btn('loadDemo','Load Demo Scenario','','soft')+btn('backup','Download notices')+btn('export','Export calendar')+'</div>')+
+  panel('Optional hosted MCP / bridge OAuth extensions','<p role="status" id="syncStatus">Checking optional local bridge…</p><div id="providerGrid" class="providerGrid"></div>',btn('refresh','Refresh'))+
+ '</div>'
 }
 function render(){
  const navOffset=$('nav').scrollLeft
@@ -269,37 +312,54 @@ function render(){
  $('nav').scrollLeft=navOffset
  $('where').textContent=pages[page]
  const title=['Your daily brief','Campus inbox','Plan your week','Opportunities','Learning resources','Agent workspace','Connected sources','Your courses'][page]
- const subtitle=['', 'Search notices, review imports or reopen completed work.', 'Only timed items are checked for overlaps. Times follow this device.', 'Your saved opportunities ranked by interest. Check eligibility at the source.', 'Collect course readings, references and useful links.', 'Run a local check or ask your connected model below.', 'Read-only imports. Every new item starts private.', 'Group classes, assignments and resources by course name or tag.'][page]
+ const subtitle=['', 'Search notices, review imports or reopen completed work.', 'Only timed items are checked for overlaps. Times follow this device.', 'Your saved opportunities ranked by interest and matched against free slots.', 'Collect course readings, references and useful links.', 'Run a local check or ask your connected model below.', 'Browser-native imports, public feeds, and optional hosted extensions. Every new item starts private.', 'Group classes, assignments and resources by course name or tag.'][page]
  let body=page===0?'':`<header class="lead">
    <div class="edition"><time datetime="${day}">${dateText(day,{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</time></div>
    <h1>${title}</h1>${subtitle?`<p>${subtitle}</p>`:''}${flightPrint()}
  </header>`
  if(page===0){
- const recent=list.filter(e=>e.added&&Date.now()-e.added<259200000&&!e.done).sort((a,b)=>b.added-a.added)
- const matches=b.ranked.filter(e=>e.category==='Opportunity').slice(0,2)
- const priorities=b.ranked.filter(e=>e.date&&e.category!=='Resource').slice(0,4)
+ const mode=workspaceState.mode
+ const shownIds=new Set()
+ const priorities=b.ranked.filter(e=>e.date&&e.category!=='Resource'&&(mode!=='exam_crunch'||e.category==='Academic')).slice(0,mode==='exam_crunch'?6:4)
+ for(const item of priorities)shownIds.add(item.id)
+ const recent=list.filter(e=>e.added&&Date.now()-e.added<259200000&&!e.done&&!shownIds.has(e.id)).sort((a,b)=>b.added-a.added)
+ for(const item of recent.slice(0,4))shownIds.add(item.id)
+ const matches=b.ranked.filter(e=>e.category==='Opportunity'&&(mode==='opportunity_discovery'||!shownIds.has(e.id))).slice(0,mode==='opportunity_discovery'?6:2)
 
- const attention=conflictsHTML(b)+panel('Needs attention',priorities.length?rows(priorities):emptyState(1,'No pending deadlines','Add a dated notice to see it here.'),btn('page','All notices','1','jump'))+panel('Last 72 hours',rows(recent.slice(0,4),'No new notices in the last three days.'),btn('page','Sources','6','jump'))
+
+ const recentSection=(mode==='default'&&recent.length)?panel('Last 72 hours',rows(recent.slice(0,4),'No new notices in the last three days.'),btn('page','Sources','6','jump')):''
+ const prioritiesSection=panel(mode==='exam_crunch'?'Exam & deadline crunch':'Needs attention',priorities.length?rows(priorities):emptyState(1,'No pending deadlines','Add a dated notice to see it here.'),btn('page','All notices','1','jump'),mode==='exam_crunch'?'spotlightPanel':'')
+ const opportunitiesSection=matches.length?panel(mode==='opportunity_discovery'?'Spotlighted opportunities':'For your interests',rows(matches),btn('settings','Edit','','jump'),mode==='opportunity_discovery'?'spotlightPanel':''):''
+
+ const attention=mode==='conflict_triage'
+  ?(conflictsHTML(b)||panel('No overlaps','Your scheduled plan currently has 0 overlaps.',btn('page','Open planner','2','jump')))+(priorities.length?prioritiesSection:'')
+  :mode==='opportunity_discovery'
+  ?(opportunitiesSection||emptyState(3,'No opportunities yet','Import or ask the Opportunity Board peer for open issues.',btn('page','Ask agents','5','soft')))+conflictsHTML(b)
+  :conflictsHTML(b)+prioritiesSection+recentSection
+
  const pick=suggestedSlot(b)
- body=startPanel(title,b,pick,!list.length)+`
+ body=startPanel(title,b,pick,!list.length)+(list.length||priorMode?focusModeBar():'')+`
    <div class="workspace">
      <section class="deck" aria-label="Workspace">
        ${list.length?attention:setupPanel()}
-       ${matches.length?panel('For your interests',rows(matches),btn('settings','Edit','','jump')):''}
+       ${mode==='opportunity_discovery'?'':opportunitiesSection}
      </section>
      <aside id="pulse" aria-label="Daily schedule" tabindex="-1">
-       ${planner()}
+       ${planner(true)}
        ${pick?`<div id="study" tabindex="-1">${focus(b,pick)}</div>`:''}
      </aside>
    </div>`
  }
  if(page===1)body+=panel('All sources','<input class="field" id="query" type="search" aria-label="Search inbox" placeholder="Search notices, topics or sources" value="'+esc(q)+'"><div class="tabs">'+['All','Recent',...CATEGORIES,'Completed'].map(x=>btn('filter',x,x,x===filter?'active':'')).join('')+'</div><div id="listing">'+inbox()+'</div>')
- if(page===2)body+='<div class="columns"><div>'+conflictsHTML(b)+planner()+focus(b)+'</div><div>'+panel('Coming up',b.timeline.length?rows(b.timeline):emptyState(2,'No upcoming commitments','Use Add to plan on a dated notice or schedule a new one.',btn('schedule','Schedule an item',date,'soft')))+'</div></div>'
+ if(page===2)body+='<div class="columns"><div>'+conflictsHTML(b)+planner(false)+focus(b)+'</div><div>'+panel('Coming up',b.timeline.length?rows(b.timeline):emptyState(2,'No upcoming commitments','Use Add to plan on a dated notice or schedule a new one.',btn('schedule','Schedule an item',date,'soft')))+'</div></div>'
  if(page===3||page===4){
  const category=page===3?'Opportunity':'Resource',items=b.ranked.filter(e=>e.category===category)
+ const gaps=page===3?findStudySlots(visible(),store.plan,day,60,shift(day,3),3):[]
+ const slotSummary=page===3&&gaps.length?`<p class="slotMatchNote">Local free windows ready for sprints: ${gaps.slice(0,3).map(g=>`${relative(g.date)} ${g.start}–${g.end}`).join(' · ')}</p>`:''
  let board=''
- if(page===3&&typeof peerURL!=='undefined'&&safeUrl(peerURL))board=link(new URL(peerURL).origin,'Opportunity board')
- body+=panel(page===3?'Your matches':'Resource shelf','<div class="foot">'+board+btn('category',page===3?'Add opportunity':'Add resource',category,'soft')+'</div>'+(items.length?rows(items):emptyState(page,page===3?'No active opportunities':'No saved resources',page===3?'Import announcements or save an opportunity with a deadline.':'Add a link and tag the course to find it later.',btn('page','Open sources','6'))),btn('settings','Interests','','jump'))
+ const pUrl=activePeerURL()
+ if(page===3&&safeUrl(pUrl))board=link(new URL('./',pUrl).href,'Opportunity board')
+ body+=panel(page===3?'Your matches':'Resource shelf',slotSummary+'<div class="foot">'+board+btn('category',page===3?'Add opportunity':'Add resource',category,'soft')+'</div>'+(items.length?rows(items):emptyState(page,page===3?'No active opportunities':'No saved resources',page===3?'Import announcements or ask the peer Opportunity Board in Ask agents.':'Add a link and tag the course to find it later.',btn('page','Open sources','6'))),btn('settings','Interests','','jump'))
  }
  if(page===7){
  const courses=courseList(list,prefs.courses||[])
@@ -325,19 +385,22 @@ function render(){
  const text=await f.text()
  if(/\.ics$/i.test(f.name)){
  const result=parseCalendar(text);review(result.out,result.skipped)
+ }else if(/\.eml$/i.test(f.name)){
+ const result=parseEml(text);review(result.out,result.skipped)
  }else{
  const records=JSON.parse(text)
- if(!Array.isArray(records))throw Error()
- review(records.slice(0,200).map(x=>typeof x?.text==='string'?{...extractNotice(x.text,new Date(+x.ts*1000||Date.now())),source:'Slack export'}:x),Math.max(0,records.length-200))
+ const arr=Array.isArray(records)?records:Array.isArray(records?.messages)?records.messages:null
+ if(!arr)throw Error()
+ review(arr.slice(0,200).map(x=>typeof x?.text==='string'?{...extractNotice(x.text,new Date(+x.ts*1000||Date.now())),source:'Slack export'}:x),Math.max(0,arr.length-200))
  }
- }catch{toast('Could not read file. Use an ICS or JSON array up to 2 MB.')}
+ }catch{toast('Could not read file. Use an ICS, EML, or JSON array up to 2 MB.')}
  }
 }
 function edit(e={},isEdit=false){
  draft=isEdit?e.id:null
  const field=(name,label,type='text')=>'<label>'+label+'<input name="'+name+'" type="'+type+'" value="'+esc(e[name])+'"></label>'
- show(isEdit?'Edit notice':'Add a notice','<form id="edit">'+(!isEdit?'<label>Paste a message<textarea id="raw" rows="3" maxlength="3000" placeholder="Paste a notice from your class, club or department"></textarea></label>'+btn('extract','Extract details','','soft')+'<small>Review relative dates and supply missing end times.</small>':'')+field('title','Title')+'<label>Category<select name="category">'+CATEGORIES.map(c=>'<option '+(c===e.category?'selected':'')+'>'+c+'</option>').join('')+'</select></label>'+field('source','Source')+field('url','Source link','url')+field('date','Date','date')+'<div class="group">'+field('start','Start','time')+field('end','End','time')+'</div><label>Details<textarea name="detail" rows="3">'+esc(e.detail)+'</textarea></label>'+field('tags','Tags, comma separated')+'<label><input type="checkbox" name="shared" '+(e.shared?'checked':'')+'> Allow my AI provider to read this record</label><label><input type="checkbox" name="planned" '+(store.plan.includes(e.id)||e.planned?'checked':'')+'> Include in my plan</label><p id="error" role="alert"></p><button class="solid">Save notice</button></form>')
- $('edit').onsubmit=ev=>{ev.preventDefault();let obj=Object.fromEntries(new FormData(ev.target));obj.tags=obj.tags.split(',').map(x=>x.trim()).filter(Boolean);let err=validateEntry(obj)||(obj.planned&&!obj.date?'Choose a date for your plan.':'');if(err){$('error').textContent=err;return}
+ show(isEdit?'Edit notice':'Add a notice','<form id="edit">'+(!isEdit?'<label>Paste a message<textarea id="raw" rows="3" maxlength="3000" placeholder="Paste a notice from your class, club or department"></textarea></label>'+btn('extract','Extract details','','soft')+'<small>Review relative dates and supply missing end times.</small>':'')+field('title','Title')+'<label>Category<select name="category">'+CATEGORIES.map(c=>'<option '+(c===e.category?'selected':'')+'>'+c+'</option>').join('')+'</select></label>'+field('source','Source')+field('url','Source link','url')+field('date','Date','date')+'<div class="group">'+field('start','Start','time')+field('end','End','time')+'</div>'+field('room','Room / location (optional)')+field('courseCode','Course code (optional)')+'<label>Details<textarea name="detail" rows="3">'+esc(e.detail)+'</textarea></label>'+field('tags','Tags, comma separated')+'<label><input type="checkbox" name="shared" '+(e.shared?'checked':'')+'> Allow my AI provider to read this record</label><label><input type="checkbox" name="planned" '+(store.plan.includes(e.id)||e.planned?'checked':'')+'> Include in my plan</label><p id="error" role="alert"></p><button class="solid">Save notice</button></form>')
+ $('edit').onsubmit=ev=>{ev.preventDefault();let obj=Object.fromEntries(new FormData(ev.target));obj.tags=obj.tags.split(',').map(x=>x.trim()).filter(Boolean);if(obj.courseCode&&!obj.tags.includes(obj.courseCode))obj.tags.push(obj.courseCode);let err=validateEntry(obj)||(obj.planned&&!obj.date?'Choose a date for your plan.':'');if(err){$('error').textContent=err;return}
  let rec=draft?get(draft):store.add(obj).entry;if(!rec){$('error').textContent='Unable to store this notice. Check your browser permissions and try again.';return}Object.assign(rec,cleanEntry(obj,rec.id),{shared:!!obj.shared,added:rec.added||Date.now()});if(obj.planned)store.save(rec.id,store.version);else store.remove(rec.id);modal.close();change();toast('Saved to inbox')}
 }
 function review(list,skipped=0,truncated=false,live=false){
@@ -377,28 +440,60 @@ document.addEventListener('click',async event=>{
   $('pulse').scrollTop=0
   break
  }
- case 'openPlan':date=id;page=2;render();openWorkspace();break
- case 'page': page=+id;render();openWorkspace();break
+ case 'openPlan':date=id;page=2;saveTabPage();render();openWorkspace();break
+ case 'page': page=+id;saveTabPage();render();openWorkspace();break
+ case 'undoMode':undoWorkspaceMode();break
+ case 'focusMode':setWorkspaceMode(id,'Switched via workspace bar');break
+ case 'loadDemo':{
+  const added=loadDemoScenario(day)
+  toast(added?`Loaded ${plural(added,'demo notice')} with dates relative to today`:'Demo scenario already loaded')
+  break
+ }
  case 'answer':{const b=brief();$('answer').innerHTML=id==='Conflicts'?conflictsHTML(b)||'<p>No overlaps among upcoming timed commitments.</p>':id==='Free time'?focus(b)||'<p>No 45-minute window today or tomorrow before 20:00.</p>':rows(b.ranked.filter(e=>id==='Next deadlines'?e.category==='Academic'&&e.date>=day:e.category==='Opportunity').sort((a,b)=>id==='Next deadlines'?(a.date+a.start).localeCompare(b.date+b.start):0).slice(0,5),'No matching items.');break}
  case 'course':subject=id;render();break
- case 'tagNotice':edit({tags:[id]});break
+ case 'tagNotice':edit({tags:[id],courseCode:id});break
  case 'untrack':prefs.courses=prefs.courses.filter(c=>c!==id);subject='';change();break
  case 'day':selectDate(id,target);break
  case 'week':selectDate(shift(date,+id),target);break
  case 'today':selectDate(day,target);break
  case 'filter':filter=id;render();break
  case 'done':e.done=!e.done;change();toast(e.done?'Completed · Reopen in Inbox › Completed':'Reopened');break
- case 'toggle':if(store.plan.includes(id))store.remove(id);else store.save(id,store.version);modal.close();persist();toast(brief().clashes.length?'Plan updated · Check schedule overlaps':'Plan updated');break
- case 'resolve':{let [a,b]=id.split('|').map(get);show('Choose what to keep','<p>Removing a commitment changes your local plan only. It won’t cancel an event or change the original timetable.</p>'+row(a)+row(b));break}
- case 'focus':{let [date,start,end,key]=id.split('|');edit({title:'Study · '+(get(key)?.title||'Focus session'),date,start,end,category:'Schedule',source:'Personal planner',planned:true});break}
+ case 'toggle':if(store.plan.includes(id))store.remove(id);else store.save(id,store.version);modal.close();persist();toast(brief().clashes.length?`Plan updated · ${plural(brief().clashes.length,'overlap')} to review`:'Plan updated');break
+ case 'resolve':{
+  const [aId,bId]=id.split('|')
+  const a=get(aId),bItem=get(bId)
+  show('Resolve schedule overlap','<p>Choose how to resolve this overlap locally (changes your local plan only):</p>'+row(a)+row(bItem)+'<div class="foot">'+btn('resolveNextFree',`Move "${bItem?.title?.slice(0,24)||'second'}" to next free slot`,bId,'solid')+btn('resolveAsync',`Mark "${bItem?.title?.slice(0,24)||'second'}" async`,bId,'line')+'</div>')
+  break
+ }
+ case 'resolveNextFree':{
+  if(!e)break
+  const dur=e.start&&e.end?minutes(e.end)-minutes(e.start):60
+  const first=e.date>=day?e.date:day,now=new Date()
+  const candidates=findStudySlots(visible(),store.plan,first,dur,shift(first,7),7,Math.max(first===day?now.getHours()*60+now.getMinutes():540,first===e.date?minutes(e.end):540))
+  const slot=candidates.find(s=>!(s.date===e.date&&s.start===e.start))
+  if(!slot){toast('No open slot found in the next 7 days');break}
+  e.date=slot.date;e.start=slot.start;e.end=slot.end
+  modal.close();change();toast(`Rescheduled to ${relative(slot.date)} ${slot.start}–${slot.end}`)
+  break
+ }
+ case 'resolveAsync':{
+  if(!e)break
+  const prev=`${e.date} ${e.start}–${e.end}`
+  e.start='';e.end=''
+  if(!e.tags.includes('Async'))e.tags=[...e.tags.slice(0,7),'Async']
+  e.detail=`${e.detail?e.detail+'\n':''}[Marked async from ${prev}]`.slice(0,3000)
+  modal.close();change();toast('Marked as async')
+  break
+ }
+ case 'focus':{let [dateVal,start,end,key]=id.split('|');edit({title:'Study · '+(get(key)?.title||'Focus session'),date:dateVal,start,end,category:'Schedule',source:'Personal planner',planned:true});break}
  case 'import':edit();break
  case 'extract':{if(!$('raw').value.trim()){$('error').textContent='Paste a message first.';return}let r=extractNotice($('raw').value);for(let [k,v] of Object.entries(r))if(k!=='tags'&&(k!=='source'||v)&&$('edit').elements.namedItem(k))$('edit').elements.namedItem(k).value=v;$('error').textContent=r.start&&!r.end?'Only a start time was found. Add an end time or clear both times.':'Review the suggestions and check the source.';break}
- case 'detail':show(e.title,'<p>'+esc(e.source)+' · '+relative(e.date)+' '+esc(e.start)+' '+esc(e.end)+'</p><p class="details">'+esc(e.detail)+'</p><div class="foot">'+link(e.url,'Original source')+(e.id.startsWith('local-')?btn('edit','Edit',id)+btn('delete','Delete',id,'line danger'):'')+(e.date?btn('toggle',store.plan.includes(id)?'Remove from plan':'Add to plan',id):'')+'</div>');break
+ case 'detail':show(e.title,'<p>'+esc(e.source)+(e.room?' · '+esc(e.room):'')+' · '+relative(e.date)+' '+esc(e.start)+' '+esc(e.end)+'</p><p class="details">'+esc(e.detail)+'</p><div class="foot">'+link(e.url,'Original source')+(e.id.startsWith('local-')?btn('edit','Edit',id)+btn('delete','Delete',id,'line danger'):'')+(e.date?btn('toggle',store.plan.includes(id)?'Remove from plan':'Add to plan',id):'')+'</div>');break
  case 'edit':edit(e,true);break
  case 'delete':show('Delete this notice?','<p>'+esc(e.title)+' will also be removed from your plan.</p>'+btn('confirmDelete','Delete notice',id,'line danger'));break
  case 'confirmDelete':store.remove(id);store.entries=store.entries.filter(x=>x!==e);modal.close();change();break
  case 'close':batch=[];modal.close();break
- case 'settings':show('Preferences','<label>Interests, separated by commas<input id="interests" value="'+esc(prefs.interests.join(', '))+'"></label><p>These keywords prioritize opportunities and resources on this device.</p>'+btn('prefs','Save preferences','','solid'));break
+ case 'settings':show('Preferences','<label>Interests, separated by commas<input id="interests" value="'+esc(prefs.interests.join(', '))+'"></label><p>These keywords prioritize opportunities and resources on this device. Only non-sensitive interest tags may pass to the peer Opportunity Board.</p>'+btn('prefs','Save preferences','','solid'));break
  case 'prefs':prefs.interests=$('interests').value.split(',').map(s=>s.trim()).filter(Boolean).slice(0,20);modal.close();change();break
  case 'select':for(const input of document.querySelectorAll('input[name=batch]'))input.checked=id==='new'&&!batch[+input.value].previous;break
  case 'accept':{
@@ -417,6 +512,48 @@ document.addEventListener('click',async event=>{
  case 'category':edit({category:id});break
  case 'schedule':edit({category:'Schedule',date:id,source:'Personal planner',planned:true});break
  case 'file':$('file').click();break
+ case 'fetchIcsUrl':{
+  const urlVal=safeUrl($('icsUrl')?.value?.trim())
+  if(!urlVal){toast('Enter a valid http(s) .ics URL');break}
+  try{
+   const resp=await fetch(urlVal,{credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',signal:AbortSignal.timeout(10000)})
+   if(!resp.ok)throw Error('HTTP '+resp.status)
+   const text=await resp.text()
+   const parsed=parseCalendar(text)
+   review(parsed.out.map(item=>({...item,url:item.url||urlVal,source:`ICS feed · ${new URL(urlVal).hostname}`})),parsed.skipped)
+  }catch(err){toast('Could not fetch .ics URL (check CORS/network): '+err.message)}
+  break
+ }
+ case 'fetchGitHubRepo':{
+  const repo=$('ghRepo')?.value?.trim()
+  if(!/^[\w.-]+\/[\w.-]+$/.test(repo||'')){toast('Enter repository as owner/repo');break}
+  try{
+   const resp=await fetch(`https://api.github.com/repos/${repo}/issues?state=open&per_page=15`,{headers:{Accept:'application/vnd.github+json'},credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',signal:AbortSignal.timeout(10000)})
+   if(!resp.ok)throw Error('HTTP '+resp.status)
+   const items=await resp.json()
+   if(!Array.isArray(items))throw Error('Unexpected response')
+   const mapped=items.filter(x=>x?.title&&!x.pull_request&&safeUrl(x.html_url)).map(x=>({title:x.title.slice(0,180),category:'Opportunity',source:`GitHub · ${repo}`,url:x.html_url,detail:String(x.body||`Open issue #${x.number}`).slice(0,2000),tags:['GitHub',...(Array.isArray(x.labels)?x.labels.map(l=>l?.name).filter(Boolean).slice(0,5):[])]}))
+   review(mapped,items.length-mapped.length)
+  }catch(err){toast('GitHub sync failed: '+err.message)}
+  break
+ }
+ case 'connectMcp':{
+  const mcpUrlVal=safeUrl($('mcpUrl')?.value?.trim())
+  if(!mcpUrlVal){toast('Enter a valid https:// MCP server URL');break}
+  const origin=new URL(mcpUrlVal).origin
+  show('Approve third-party MCP discovery?',`<p>Per Open Agentic Web Spec §3.1, confirm before contacting external MCP origin:</p><p><code>${esc(origin)}</code></p><p>Purpose: discover available tools via JSON-RPC <code>tools/list</code> (no personal data or BYOK keys are sent).</p><div class="foot">${btn('confirmMcp','Allow discovery',mcpUrlVal,'solid')}${btn('close','Decline')}</div>`)
+  break
+ }
+ case 'confirmMcp':{
+  modal.close()
+  try{
+   const client=new McpClient({url:id,trace:globalThis.__nsweb?.engine?.trace})
+   mcpServerTools=await client.listTools()
+   toast(`Discovered ${plural(mcpServerTools.length,'MCP tool')} from ${new URL(id).host}`)
+   render()
+  }catch(err){toast('MCP discovery failed (check CORS): '+err.message)}
+  break
+ }
  case 'refresh':checkSources();break
  case 'setup':setup(id);break
  case 'disconnect':show('Disconnect '+providerNames[id]+'?','<p>This removes saved authorization for the account. Other sources using this authorization may disconnect too. Imported records stay in your inbox.</p>'+btn('removeAuth','Disconnect',id,'line danger')+btn('close','Cancel'));break
@@ -453,7 +590,7 @@ document.addEventListener('click',async event=>{
 document.addEventListener('keydown',ev=>{
  if((ev.metaKey||ev.ctrlKey)&&ev.key.toLowerCase()==='k'&&!modal.open&&!ev.target.closest?.('#agent-app,dialog:not(#navDrawer)')){
  if($('navDrawer').open)$('navDrawer').close()
- ev.preventDefault();page=1;filter='All';q='';render();openWorkspace();$('query').focus({preventScroll:true})
+ ev.preventDefault();page=1;filter='All';q='';render();openWorkspace();$('query').focus?.({preventScroll:true})
  }
 })
 document.addEventListener('campuschange',render)
@@ -463,7 +600,6 @@ function openWorkspace(instant=false){
  workspace.focus?.({preventScroll:true})
  workspace.scrollIntoView?.({block:'start',behavior:instant||motionPreference?.matches?'instant':'smooth'})
 }
-// Sample the printed path once; scrolling only updates the plane's transform.
 function prepareFlight(svg){
  const path=svg.querySelector('.route'),plane=svg.querySelector('.pilot')
  const length=path.getTotalLength()
@@ -481,8 +617,8 @@ function setupTour(){
  find('.airmail').innerHTML=flightPrint()
  find('.studyPrint').innerHTML=orbitPrint()
  for(const el of intro.querySelectorAll('[data-print-icon]'))el.innerHTML=icon(+el.dataset.printIcon)
- for(const link of document.querySelectorAll('a[href="#workspace"]')){
-  link.addEventListener('click',event=>{
+ for(const linkEl of document.querySelectorAll('a[href="#workspace"]')){
+  linkEl.addEventListener('click',event=>{
    if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return
    event.preventDefault()
    openWorkspace()
@@ -520,7 +656,6 @@ function setupTour(){
    other.removeAttribute('id');anchor.id=name
    narratives[i].inert=false
   })
-  // The same notice becomes the calendar event and then the study ticket.
   const seminarHost=pinned?paper:originalPeriod
   const ticketHost=pinned?cards[0]:find('.studyArt')
   seminarHost.append(seminar)
@@ -531,6 +666,10 @@ function setupTour(){
  }
  function draw(){
   frame=0
+  const ws=$('workspace')?.getBoundingClientRect?.()
+  intro.classList.toggle('docked',Boolean(ws&&ws.top<=88))
+  const bar=intro.querySelector('.introBar')
+  if(bar)bar.inert=Boolean(ws&&ws.top<=88)
   const rect=story.getBoundingClientRect(),vh=window.innerHeight
   if(rect.bottom<=0&&lastAct===-1)return
   const y=window.scrollY,hero=clamp(y/Math.max(1,rect.top+y))
@@ -548,7 +687,7 @@ function setupTour(){
    })
   }
   if(lastAct!==act){
-   links.forEach((link,i)=>i===act?link.setAttribute('aria-current','location'):link.removeAttribute('aria-current'))
+   links.forEach((linkEl,i)=>i===act?linkEl.setAttribute('aria-current','location'):linkEl.removeAttribute('aria-current'))
    lastAct=act
   }
   if(act>=0)links[act].style.setProperty('--read',.12+.88*fraction)
@@ -570,7 +709,6 @@ function setupTour(){
    resolved.style.opacity=move
    return
   }
-  // 0–30%: gather, 30–72%: place and resolve, 72–100%: focus.
   const gather=ramp(-rect.top/vh,-.68,.13), plan=ramp(p,.20,.40), resolve=ramp(p,.48,.61), study=ramp(p,.645,.81)
   const visibility=[1-ramp(p,.23,.32),ramp(p,.28,.37)*(1-ramp(p,.65,.74)),ramp(p,.70,.80)]
   narratives.forEach((text,i)=>{
@@ -617,4 +755,4 @@ if(typeof location!=='undefined'&&location.search){
  }
 }
 render()
-if(page===6)openWorkspace(true)
+if(page!==0)openWorkspace(true)

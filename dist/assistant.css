@@ -7,15 +7,25 @@
    (Send while a turn is steered), so give both at least 4.5:1 contrast with white.
    --ns-accent also underlines the chat header. */
 #agent-app {
-  --ns-font: system-ui, sans-serif;
-  --ns-bg: #ffffff;
-  --ns-fg: #1f2328;
-  --ns-primary: #2563eb;
-  --ns-accent: #2563eb;
-  --ns-border: #d0d7de;
-  --ns-panelbg: #ffffff;
-  --ns-msgbg: #f6f8fa;
-  --ns-muted: #59636e;
+  --ns-font: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --ns-bg: #fffefa;
+  --ns-fg: #141413;
+  --ns-primary: #141413;
+  --ns-accent: #bd2d0c;
+  --ns-border: #dfddd6;
+  --ns-panelbg: #efeee8;
+  --ns-msgbg: #efeee8;
+  --ns-muted: #5d5b55;
+}
+#agent-app .ns-send {
+  background: #141413;
+  color: #fff;
+}
+#agent-app .ns-send:hover:not(:disabled) {
+  background: #bd2d0c;
+}
+#agent-app .ns-send.ns-send-steering {
+  background: #bd2d0c;
 }
 
 .assistant-panels {
@@ -93,3 +103,6 @@ body > dialog button { margin-right: 8px; }
   .assistant-review dl { grid-template-columns: 1fr; gap: 0; }
   .assistant-review dd { margin-bottom: 8px; }
 }
+#agent-app #ns-send{background:#141413!important;color:white!important}
+#agent-app #ns-send:hover:not(:disabled),#agent-app #ns-send.ns-send-steering{background:#E63B19!important}
+#ns-key-isolation-badge,#ns-boundary-kv dt:last-of-type,#ns-boundary-kv dd:last-of-type{display:none!important}

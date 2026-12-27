@@ -573,7 +573,19 @@ export async function dispatchToolCall(ctx, entry, args, parentSpan, chain) {
       ? ctx.confirmWebsiteActions : async () => true;
     const receipts = await ctx.actions.execute(plan, confirm, crypto.randomUUID());
     const receipt = receipts?.[0];
-    if (!receipt) return { action: entry.ref, status: "cancelled", message: "Customer declined; nothing was submitted." };
+    if (!receipt) {
+      trace.note("action_receipt", { parent: parentSpan, origin: ctx.displayOrigin, action: registered.name, effect: registered.effect, confirmedByUser: false, status: "cancelled" });
+      return { action: entry.ref, status: "cancelled", message: "Customer declined; nothing was submitted." };
+    }
+    trace.note("action_receipt", {
+      parent: parentSpan,
+      origin: ctx.displayOrigin,
+      action: registered.name,
+      effect: registered.effect,
+      confirmedByUser: registered.effect === "irreversible" && ctx.isTop,
+      requestId: receipt.requestId || "",
+      status: receipt.status,
+    });
     // What the action wrote to sly_data stays in this network's sly_data. The model gets
     // the receipt without it, and the trace shows only the key names.
     if (receipt.slyData) {
@@ -673,9 +685,10 @@ export async function dispatchToolCall(ctx, entry, args, parentSpan, chain) {
       }
       if (decision === "decline") {
         releaseRemoteBudget(ctx.composition, budgetKey);
-        ctx.trace.note("consent", { parent: parentSpan, origin: ctx.displayOrigin, peerOrigin: host, decision: "declined" });
+        ctx.trace.note("consent", { parent: parentSpan, origin: ctx.displayOrigin, peerOrigin: host, peerLabel: entry.label || host, decision: "declined" });
         return `The user declined to contact ${host}. Proceed without it and note that to the user.`;
       }
+      ctx.trace.note("consent", { parent: parentSpan, origin: ctx.displayOrigin, peerOrigin: host, peerLabel: entry.label || host, purpose: requestText.slice(0, 140), decision: "allowed" });
     }
     // Approved — only now fetch-and-run the peer network.
     let session;
@@ -690,6 +703,14 @@ export async function dispatchToolCall(ctx, entry, args, parentSpan, chain) {
     // As in neuro-san, the agent that makes the call sets the sly_data rules for it.
     const callerSpec = entry.callerSpec || ctx.network.getAgentSpec(ctx.frontMan);
     const downstreamSly = filterSlyData(ctx.slyData, allowedDownstreamSly(callerSpec) || []);
+    const withheldKeys = Object.keys(ctx.slyData || {}).filter((k) => !Object.hasOwn(downstreamSly, k));
+    trace.note("sly_data_filter", {
+      parent: parentSpan,
+      origin: ctx.displayOrigin,
+      peerOrigin: host,
+      allowedKeys: Object.keys(downstreamSly),
+      withheldKeys,
+    });
     const request = {
       user_message: { type: ChatMessageType.HUMAN, text: requestText },
       sly_data: downstreamSly,
