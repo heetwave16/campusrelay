@@ -65,6 +65,11 @@ export function createHandler(port,env=process.env,request=fetch){
    if(!file.startsWith(root)||/\/\.(?!well-known\/)/.test(path))return res.writeHead(403).end()
    let data
    try{data=await readFile(file)}catch{return res.writeHead(404).end()}
+   // Loopback-only preview. Production files always contain the HTTPS allowlists.
+   if(port===8787 && ['/links.json','/peer-config.js','/agent-manifest.json','/campus_relay.network.json','/campus_relay.hocon','/bridge/bridge-actions.js'].includes(path))
+    data=Buffer.from(data.toString().replaceAll('https://heetwave16.github.io/campusrelay/','http://127.0.0.1:8788/').replaceAll('https://heetwave16.github.io','http://127.0.0.1:8788'))
+   if(port===8788 && path==='/bridge/bridge-actions.js')
+    data=Buffer.from(data.toString().replaceAll('https://campusrelay-alpha.vercel.app','http://127.0.0.1:8787'))
    res.setHeader('Content-Type',types[extname(file)]||'application/octet-stream')
    if(/\.(json|hocon|js|mjs)$/.test(path)||path.startsWith('/bridge/'))res.setHeader('Access-Control-Allow-Origin','*')
    res.end(req.method==='HEAD'?undefined:data)

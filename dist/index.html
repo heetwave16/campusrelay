@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="assistant.css">
   <link rel="stylesheet" href="styles.css">
   <script type="module" src="app.js"></script>
-  <script type="module" src="site.js"></script>
+  <script type="module" src="startup.js"></script>
 </head>
 <body>
 <a class="skip" href="#workspace">Skip to workspace</a>
@@ -120,7 +120,7 @@
     </div>
   </header>
   <div class="wrap">
-    <p id="storage" role="alert" hidden>Browser storage unavailable. Changes will only last until this page closes.</p>
+    <p id="storage" role="status" hidden></p>
     <div id="screen" tabindex="-1"></div>
     <section class="assistant" id="assistant" hidden>
       <div class="kicker">Agent network</div>

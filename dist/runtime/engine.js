@@ -210,18 +210,7 @@ export class Engine {
       const entry = manifest.networks[0];
       // Set manifest early so resolveRemote/resolveMcp policy checks have it.
       this.top = { manifest, base };
-      const hasConfiguredModel = !!String(this.modelOverride || "").trim();
-      const hasRealKey = !!(this.byokKey && this.byokKey !== "demo");
-      if ((hasConfiguredModel || hasRealKey) && this.routerOverride
-          && !sameRouter(this.routerOverride, manifest.llm_router?.base_url)
-          && await isPublishedMockRouter(this.routerOverride)) {
-        const oldRouter = this.routerOverride;
-        this.routerOverride = manifest.llm_router?.byok_router || "";
-        this.trace.note("router_correction", {
-          origin: hostOf(base), from: oldRouter, to: this.routerOverride,
-          reason: "saved router is another nsDeploy site's published mock endpoint",
-        });
-      }
+      // No third-party discovery during startup. Keep the selected provider bound to its key.
       const { network, bundleUrl, integrity, llm, validation: v } = await this._compile(base, manifest, entry, { isTop: true });
       this.top = { network, base, bundleUrl, integrity, manifest, llm };
       const loadActions = typeof location !== "undefined" && new URL(base).origin !== location.origin
@@ -248,9 +237,8 @@ export class Engine {
 
   async _compile(base, manifest, entry, { isTop = false } = {}) {
     const hoconUrl = resolveUrl(base, entry.hocon);
-    const text = await fetchText(hoconUrl);
+    const [text, publishedLinks] = await Promise.all([fetchText(hoconUrl), this._loadPublishedLinks(base, entry.name || entry.hocon)]);
     const config = parseHocon(text);
-    const publishedLinks = await this._loadPublishedLinks(base, entry.name || entry.hocon);
     config.links = { ...(config.links || {}), ...publishedLinks };
     const network = new AgentNetwork(config, entry.name || entry.hocon);
     // Validation gate: a network with structural errors must never run. (Warnings
@@ -300,7 +288,7 @@ export class Engine {
 
   async _loadPublishedLinks(base, networkName) {
     try {
-      const resp = await fetch(resolveUrl(base, "/links.json"), { cache: "no-store", credentials: "omit" });
+      const resp = await fetch(resolveUrl(base, "/links.json"), { signal: AbortSignal.timeout(4500), cache: "no-store", credentials: "omit" });
       if (!resp.ok) return {};
       const doc = await resp.json();
       return doc?.networks?.[networkName] || {};

@@ -251,7 +251,7 @@ export function schemaFor(name, fn) {
 // Why a registered site action cannot be a website_* tool for this network, or "" when it
 // can. The site decides first: its manifest's actions.agentTools lists the actions its
 // agents may call.
-// - The visitor's own site gets its local-only actions. An irreversible one also needs
+// - The visitor's own site gets its local-only actions. Every mutation also needs
 //   the page's confirmation dialog.
 // - A partner network runs on this page, so it never gets this page's actions. It gets
 //   only the actions its own bridge shares with this page's origin, run with the
@@ -265,8 +265,8 @@ export function websiteToolRefusal(ctx, action) {
     return "";
   }
   if (action.availability !== "local-only") return "not a local-only action";
-  if (action.effect === "irreversible" && typeof ctx.confirmWebsiteActions !== "function") {
-    return "irreversible, and the page has no confirmation dialog";
+  if (action.effect !== "read" && typeof ctx.confirmWebsiteActions !== "function") {
+    return "a mutation, and the page has no confirmation dialog";
   }
   return "";
 }
@@ -569,7 +569,7 @@ export async function dispatchToolCall(ctx, entry, args, parentSpan, chain) {
     // The private keys the action reads go with the call, outside the model's arguments.
     plan[0].slyData = pickSlyData(ctx.slyData, registered.slyData.reads);
     // A partner's write is confirmed in the partner's own window, not on this page.
-    const confirm = registered.effect === "irreversible" && ctx.isTop
+    const confirm = registered.effect !== "read" && ctx.isTop
       ? ctx.confirmWebsiteActions : async () => true;
     const receipts = await ctx.actions.execute(plan, confirm, crypto.randomUUID());
     const receipt = receipts?.[0];
@@ -582,7 +582,7 @@ export async function dispatchToolCall(ctx, entry, args, parentSpan, chain) {
       origin: ctx.displayOrigin,
       action: registered.name,
       effect: registered.effect,
-      confirmedByUser: registered.effect === "irreversible" && ctx.isTop,
+      confirmedByUser: registered.effect !== "read" && ctx.isTop,
       requestId: receipt.requestId || "",
       status: receipt.status,
     });

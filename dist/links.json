@@ -2,7 +2,7 @@
   "version": 1,
   "networks": {
     "campus_relay": {
-      "opportunity_board": "http://127.0.0.1:8788/opportunity_board"
+      "opportunity_board": "https://heetwave16.github.io/campusrelay/opportunity_board"
     }
   }
 }

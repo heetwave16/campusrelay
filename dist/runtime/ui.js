@@ -14,7 +14,7 @@ import {
   guessByokProfileName,
   loadByokStore,
   loadTabByokSetup,
-  portableByokRouter,
+  providerRouter, portableByokRouter,
   resolveByokRouter,
   saveTabByokSetup,
   selectByokProfile,
@@ -64,7 +64,7 @@ export const API_KEY_PROVIDERS = [
     name: "Google AI Studio",
     keyUrl: "https://aistudio.google.com/apikey",
     router: "https://generativelanguage.googleapis.com/v1beta/openai",
-    model: "models/gemini-3.8-flash",
+    model: "gemini-helium",
     // AI Studio now creates "AQ." keys; keys made earlier start with "AIza".
     keyPrefixes: ["AIza", "AQ."],
     accessNote: "Free tier",
@@ -436,6 +436,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
           <label>Setup name (optional) <input id="ns-profile-name" placeholder="Local model, Google AI Studio, Groq"></label>
           <label><span id="ns-model-label">Model (optional)</span> <input id="ns-model" list="ns-model-options" placeholder="Uses this site's model"></label>
           <datalist id="ns-model-options"></datalist>
+          <div class="ns-hint">Otari US uses https://api.otari.ai/api/v1. For tool calls try alibaba/qwen-3.5-35b-a3b. Google AI Studio keys select Gemini automatically. Use a private browser profile.</div>
           <label>Provider URL (optional) <input id="ns-router" placeholder="Uses the configured default"></label>
           <div id="ns-router-hint" class="ns-hint"></div>
           <div class="ns-profile-actions">
@@ -1366,7 +1367,8 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     refreshHint();
   };
   const currentProfileDraft = (id) => {
-    let router = routerEl.value.trim();
+    let router = providerRouter(keyEl.value.trim(), routerEl.value);
+    routerEl.value = router;
     const key = keyEl.value.trim();
     const model = normalizeModelName(modelEl.value);
     if ((key || model) && byokRouter && isMockRouter(router)) {
@@ -1448,6 +1450,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     try {
       const response = await fetch(`${router.replace(/\/$/, "")}/models`, {
         cache: "no-store",
+        credentials: "omit", redirect: "error", signal: AbortSignal.timeout(3500),
         headers: key ? { Authorization: `Bearer ${key}` } : {},
       });
       if (!response.ok) return null;
@@ -1499,7 +1502,8 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     return `This site needs a model name before it can answer with your key. ${choice}, then select Save and start.`;
   };
   validateConfiguredModel = async (requireActiveKey = true) => {
-    let router = routerEl.value.trim();
+    let router = providerRouter(keyEl.value.trim(), routerEl.value);
+    routerEl.value = router;
     const key = keyEl.value.trim();
     const model = normalizeModelName(modelEl.value);
     modelEl.value = model;
@@ -1532,6 +1536,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
       routerEl.value = router;
       refreshHint();
     }
+    if (requireActiveKey) return true; // Only check the catalog on explicit setup.
     const availableModels = await fetchAvailableModels(router, key);
     if (!availableModels?.length || isPublishedModel(model, availableModels)) return true;
 

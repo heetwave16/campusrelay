@@ -1,1 +1,1 @@
-export const peerURL="http://127.0.0.1:8788/opportunity_board";
+export const peerURL="https://heetwave16.github.io/campusrelay/opportunity_board";

@@ -26,10 +26,8 @@ def sources(z,include):
     continue
    if not f.is_file() or f.is_symlink() or any(x.startswith('.') and x!='.well-known' for x in rel.parts):continue
    if rel.parts[0] not in 'dist docs tests tools api README.md RECORDING.md package.json package.py server.mjs connectors.mjs create-network.mjs rebuild.sh auth.mjs vercel.json'.split():continue
-   if f.name=='source.zip' and not include:continue
+   if f.name=='source.zip':continue
    z.write(f,root.resolve().name+'/'+rel.as_posix())
-for folder in [Path('dist'),Path('docs')]:
- with ZipFile(folder/'source.zip','w',ZIP_DEFLATED) as z:sources(z,False)
 with ZipFile(out/'CampusRelay-Local.zip','w',ZIP_DEFLATED) as z:
  sources(z,True)
  z.write(out/'CampusRelay-Local.html','CampusRelay-Local.html')
