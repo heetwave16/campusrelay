@@ -51,14 +51,14 @@ test('private receipts omit records and study writes reject occupied, missing or
  const due=actions.parse_and_add_notice({rawText:'CS 302 exam '+date+' 12:00–13:30 in Room 303',shareWithAI:true})
  const count=store.entries.length
  for(const opts of [{date,start:'10:30'},{date,start:'11:45',deadlineId:due.entry.id},{date:shift(day,-1),start:'11:00'},{deadlineId:'missing'}])
-  assert.equal(actions.schedule_study_block(opts).ok,false)
+  assert.equal((await actions.schedule_study_block(opts)).ok,false)
  assert.equal(store.entries.length,count)
 })
 
-test('single-time due notice blocks later sessions even after time review normalization',()=>{
+test('single-time due notice blocks later sessions even after time review normalization',async()=>{
  const actions={}
  registerActions({register:d=>actions[d.name]=d.execute})
  const date=shift(day,3)
  const due=actions.parse_and_add_notice({rawText:'CS 402 assignment due '+date+' at 10:00 AM',shareWithAI:true})
- assert.equal(actions.schedule_study_block({date,start:'09:30',deadlineId:due.entry.id}).ok,false)
+ assert.equal((await actions.schedule_study_block({date,start:'09:30',deadlineId:due.entry.id})).ok,false)
 })

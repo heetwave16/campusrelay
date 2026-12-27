@@ -1,0 +1,23 @@
+#ai-pill,.relay-switch{max-width:min(230px,19vw);overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border:1px solid #c9c9bf;border-radius:40px;padding:8px 14px;background:#fffef9;color:#45463e;font:550 13px/1.3 system-ui;cursor:pointer}
+#ai-pill:hover{box-shadow:0 0 0 4px #12383210}
+#ai-pill[data-live=true]{color:#095746;border-color:#a1c5b7;background:#e5f6ea}
+.relay-switch{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);z-index:50;background:#123832;color:white;max-width:90vw}
+dialog.relay-connect,dialog.relay-command{position:fixed;inset:0;margin:auto;max-height:88dvh;width:min(520px,94vw);box-sizing:border-box;padding:26px;overflow:auto;color:#171818;border:1px solid #fff;border-radius:23px;background:linear-gradient(145deg,#ffffffed,#f6f6f1f7);backdrop-filter:blur(24px);box-shadow:0 22px 100px #13292040;font:14px/1.45 system-ui}
+dialog.relay-connect::backdrop,dialog.relay-command::backdrop{background:#17251f4a;backdrop-filter:blur(6px)}
+.relay-connect>button{float:right;background:transparent;color:#165c49;font-weight:600;cursor:pointer;border:none}
+.relay-connect h2{font:600 30px Georgia;margin:0 0 16px}
+.relay-connect .ns-settings-body{padding:0;gap:12px}
+.relay-connect .ns-settings-body :is(label,input,select){min-width:0;max-width:100%;width:100%;box-sizing:border-box}
+.relay-connect .ns-settings-body :is(input,select),.relay-command input{font:15px system-ui!important;border:1px solid #d5d8d3!important;background:white;color:#202622;padding:11px 12px!important;border-radius:10px!important;width:100%;box-sizing:border-box}
+.relay-connect .ns-settings-body label{font:550 13px/1.7 system-ui;color:#474b45}
+.relay-connect .ns-key-help,.relay-connect .ns-hint:not(#ns-profile-hint){display:none}
+.relay-connect .ns-start-actions{display:flex;gap:6px;flex-wrap:wrap}
+.relay-connect .ns-settings-body button,.relay-discover button{font:550 12px system-ui;padding:9px 12px;color:#124b3f;background:#e0eee7;border:none;border-radius:9px;cursor:pointer}
+.relay-connect #ns-apply{width:100%;background:#173d35;color:white;font-size:15px;padding:13px}
+.relay-discover{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.relay-discover small{flex:1;min-width:155px;font-size:12px}
+.relay-connect .ns-in-use{overflow-wrap:anywhere}
+.relay-connect summary{cursor:pointer}
+.relay-connect [hidden],.relay-switch[hidden],#ns-stop[hidden]{display:none!important}
+#ns-stop{background:#a52d14}
+@media(max-width:720px){#ai-pill{max-width:27vw;font-size:11px;padding:7px 9px}.relay-connect .ns-settings-body input{font-size:16px!important}dialog.relay-connect{padding:18px}}

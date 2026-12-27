@@ -1,6 +1,7 @@
 // byok.js - persistent browser-side BYOK profile storage.
 //
 // Profiles stay in origin-local storage. Each tab pins a complete setup.
+import {endpoint,modelId} from './catalog.js'
 import { normalizeModelName } from "./model.js";
 
 const STORE_KEY = "nsweb-byok-profiles-v1";
@@ -15,7 +16,13 @@ const MAX_PROFILES = 12;
 const emptyStore = () => ({ version: VERSION, selectedId: "", updatedAt: "", profiles: [] });
 
 export function loadByokStore() {
-  return readLocalStore() || emptyStore();
+  const store = readLocalStore();
+  if (store) {
+    try {
+      if (localStorage.getItem(STORE_KEY) !== JSON.stringify(store)) saveByokStore(store);
+    } catch {}
+  }
+  return store || emptyStore();
 }
 
 export function getSelectedByokProfile(store = loadByokStore()) {
@@ -75,9 +82,7 @@ export function guessByokProfileName({ router, model } = {}) {
 }
 
 export function providerRouter(key, router) {
-  if (/^(AIza|AQ\.)/.test(key)) return "https://generativelanguage.googleapis.com/v1beta/openai";
-  if (key.startsWith("otk_v1_eu_")) return "https://eu.api.otari.ai/api/v1";
-  if (key.startsWith("otk_")) return "https://api.otari.ai/api/v1";
+  if (endpoint(key)) return endpoint(key);
   return resolveByokRouter(router);
 }
 
@@ -148,7 +153,12 @@ export function loadTabByokSetup(savedProfile = getSelectedByokProfile()) {
     model = sessionStorage.getItem(TAB_MODEL_ITEM) || "";
   } catch {}
   // The router item marks a setup applied in this tab, even when it is empty.
-  if (router !== null) return { key, router: providerRouter(key, router), model };
+  if (router !== null) {
+    const base = providerRouter(key, router);
+    const setup = {key, router:base, model:modelId(model,base)};
+    if (model !== setup.model || base !== router) saveTabByokSetup(setup);
+    return setup;
+  }
   return {
     key: savedProfile?.key || "",
     router: resolveByokRouter(savedProfile?.router || ""),
@@ -184,8 +194,8 @@ function normalizeProfile(raw) {
   if (!raw || typeof raw !== "object") return null;
   const id = String(raw.id || "").trim() || newProfileId();
   const key = String(raw.key || "");
-  const model = normalizeModelName(raw.model);
   const router = providerRouter(key, raw.router);
+  const model = modelId(normalizeModelName(raw.model), router);
   const runner = !!raw.runner;
   const name = String(raw.name || guessByokProfileName({ router, model })).trim().slice(0, 80);
   if (!key && !model && !router) return null;

@@ -30,3 +30,4 @@ try {
   status.textContent = 'The agent runtime could not start. Your dashboard is still available.';
   console.error(error);
 }
+if(window.__nsweb)document.dispatchEvent(new Event('relay-ready'))
