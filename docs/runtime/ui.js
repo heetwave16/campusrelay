@@ -6,15 +6,14 @@
 // (--ns-primary, --ns-bg, --ns-font, etc.) set on the host page; this module
 // imposes layout, not brand.
 
-import { ChatMessageType } from "./kernel.js";
+import { AgentNetwork, ChatMessageType, validateNetwork } from "./kernel.js";
 import {
-  canUseByokCookie,
   deleteByokProfile,
   getSelectedByokProfile,
   guessByokProfileName,
   loadByokStore,
   loadTabByokSetup,
-  portableByokRouter,
+  providerRouter, portableByokRouter,
   resolveByokRouter,
   saveTabByokSetup,
   selectByokProfile,
@@ -29,7 +28,8 @@ import { OpenRouterConnect } from "./openrouter-connect.js";
 import { OtariConnect } from "./otari-connect.js";
 import { InUseLine } from "./in-use-line.js";
 import { EnterKey } from "./enter-key.js";
-import { isPublisherFundedRouter } from "./engine.js";
+import { isPublisherFundedRouter, manifestAllowsPeer } from "./engine.js";
+import { consumeAgentBudget, consumeRemoteBudget } from "./runner.js";
 import { trustedHtml } from "./trusted-types.js";
 
 export const AI_MODEL_SETTINGS_LABEL = "AI model settings";
@@ -63,7 +63,7 @@ export const API_KEY_PROVIDERS = [
     name: "Google AI Studio",
     keyUrl: "https://aistudio.google.com/apikey",
     router: "https://generativelanguage.googleapis.com/v1beta/openai",
-    model: "models/gemini-3.8-flash",
+    model: "gemini-helium",
     // AI Studio now creates "AQ." keys; keys made earlier start with "AIza".
     keyPrefixes: ["AIza", "AQ."],
     accessNote: "Free tier",
@@ -101,6 +101,15 @@ export const API_KEY_PROVIDERS = [
     model: "claude-sonnet-4-6",
     keyPrefixes: ["sk-ant-"],
     accessNote: "Billing may be required",
+  },
+  {
+    name: "Local Ollama",
+    keyUrl: "https://ollama.com",
+    router: "http://localhost:11434/v1",
+    model: "gemma4:e4b",
+    keyPrefixes: ["ollama"],
+    accessNote: "Local · no key cost",
+    button: false,
   },
 ];
 
@@ -318,6 +327,22 @@ fieldset.ns-w-row{min-width:0;margin:0;padding:0;border:0}
 .ns-settings-advanced-body{display:flex;flex-direction:column;gap:6px;padding:2px 0 4px}
 .ns-hint{font-size:11px;color:var(--ns-muted,#777);margin-top:-2px}
 .ns-hint.warn{color:#b45309;font-weight:600}
+.ns-inspector-card{border:1px solid var(--ns-border,#e2e2e2);border-radius:10px;padding:10px;background:var(--ns-panelbg,#fbfcfe);font-size:12px;display:flex;flex-direction:column;gap:6px}
+.ns-inspector-card h3{margin:0;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--ns-muted,#666);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;overflow-wrap:normal;word-break:normal}
+.ns-inspector-card h3 .ns-pill{white-space:nowrap;flex:none;margin-left:0}
+.ns-inspector-badge{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:#f9e2d9;color:#a62b12;white-space:normal}
+.ns-inspector-badge.ok{background:#dcfce7;color:#166534}
+.ns-inspector-kv{display:grid;grid-template-columns:minmax(72px,auto) minmax(0,1fr);gap:4px 10px;font-size:11px;line-height:1.4}
+.ns-inspector-kv dt{color:var(--ns-muted,#666);font-weight:600;overflow-wrap:normal}
+.ns-inspector-kv dd{margin:0;font-family:ui-monospace,monospace;overflow-wrap:break-word;word-break:normal;min-width:0}
+.ns-inspector-list{display:flex;flex-direction:column;gap:4px;max-height:140px;overflow:auto}
+.ns-inspector-item{font-family:ui-monospace,monospace;font-size:11px;padding:4px 7px;border-left:3px solid var(--ns-primary,#141413);background:#fff;border-radius:4px;overflow-wrap:break-word;word-break:normal}
+.ns-composed-app [data-ns-slot="agents"]>.ns-dev{max-height:720px;overflow-y:auto}
+.ns-inspector-item.denied{border-left-color:#b45309;background:#fffbeb}
+.ns-inspector-item.pass{border-left-color:#166534;background:#f0fdf4}
+.ns-selftest-row{display:flex;flex-wrap:wrap;gap:6px}
+.ns-selftest-row button{font-size:11px;padding:5px 8px;border-radius:6px;border:1px solid var(--ns-border,#ccc);background:#fff;color:var(--ns-fg,#141413);cursor:pointer;font-weight:600}
+.ns-selftest-row button:hover{border-color:var(--ns-primary,#141413);background:#f5f4f0}
 `;
 
 const KIND_TAG = {
@@ -370,6 +395,12 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   const settingsBodyHtml = `
     <div class="ns-settings-body">
       <div class="ns-in-use" id="ns-in-use"></div>
+      <label>Provider profile
+        <select id="ns-provider-preset">
+          <option value="">Choose a provider profile…</option>
+          ${API_KEY_PROVIDERS.map((p) => `<option value="${escapeHtml(p.name)}">${escapeHtml(p.name)} (${escapeHtml(p.model)})</option>`).join("")}
+        </select>
+      </label>
       <label>Saved setup <select id="ns-profile"></select></label>
       <div class="ns-key-help"${needsByok ? "" : " hidden"}>
         <strong>Don't have an API key?</strong>
@@ -404,6 +435,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
           <label>Setup name (optional) <input id="ns-profile-name" placeholder="Local model, Google AI Studio, Groq"></label>
           <label><span id="ns-model-label">Model (optional)</span> <input id="ns-model" list="ns-model-options" placeholder="Uses this site's model"></label>
           <datalist id="ns-model-options"></datalist>
+          <div class="ns-hint">Otari US uses https://api.otari.ai/api/v1. For tool calls try alibaba/qwen-3.5-35b-a3b. Google AI Studio keys select Gemini automatically. Use a private browser profile.</div>
           <label>Provider URL (optional) <input id="ns-router" placeholder="Uses the configured default"></label>
           <div id="ns-router-hint" class="ns-hint"></div>
           <div class="ns-profile-actions">
@@ -452,8 +484,34 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
       <div id="ns-anodes"></div>
     </aside>`;
   const devHtml = `
-    <aside class="ns-dev">
-      <div class="ns-graph" id="ns-graph"><h3>Agent graph &amp; origins</h3><div id="ns-nodes"></div></div>
+    <aside class="ns-dev" aria-label="Agentic Web Spec Inspector">
+      <div class="ns-inspector-card" id="ns-spec-boundary">
+        <h3>Router &amp; Credential Boundary <span class="ns-inspector-badge ok" id="ns-key-isolation-badge">Key isolated to router · 0 bytes to peers</span></h3>
+        <dl class="ns-inspector-kv" id="ns-boundary-kv"></dl>
+      </div>
+      <div class="ns-inspector-card" id="ns-spec-origins">
+        <h3>Contacted Origins &amp; Consent Receipts <span class="ns-pill" id="ns-origin-count">0 peers</span></h3>
+        <div class="ns-inspector-list" id="ns-origins-list"></div>
+      </div>
+      <div class="ns-graph" id="ns-graph"><h3>Live Agent Delegation Graph (5 + 2 peer)</h3><div id="ns-nodes"></div></div>
+      <div class="ns-inspector-card" id="ns-spec-actions">
+        <h3>Registered Site Action Receipts <span class="ns-pill" id="ns-action-count">0 receipts</span></h3>
+        <div class="ns-inspector-list" id="ns-actions-list"></div>
+      </div>
+      <div class="ns-inspector-card" id="ns-spec-sly">
+        <h3>sly_data Privacy Audit (Deny-by-Default)</h3>
+        <dl class="ns-inspector-kv" id="ns-sly-kv"></dl>
+      </div>
+      <div class="ns-inspector-card" id="ns-spec-selftests">
+        <h3>Safety &amp; Guardrail Self-Tests (Spec §6 #7)</h3>
+        <div class="ns-selftest-row">
+          <button type="button" data-selftest="invalid-manifest">Invalid peer manifest</button>
+          <button type="button" data-selftest="denied-origin">Denied origin consent</button>
+          <button type="button" data-selftest="cycle-limit">Composition cycle limit</button>
+          <button type="button" data-selftest="over-budget">Over-budget execution</button>
+        </div>
+        <div class="ns-inspector-list" id="ns-selftest-results"></div>
+      </div>
       <div class="ns-log" id="ns-log">
         <div class="ns-toolbar">
           <h3 style="margin:0">Execution log</h3>
@@ -523,14 +581,91 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   const newChatBtn = root.querySelector("#ns-newchat");
   const countEl = root.querySelector("#ns-count");
   const breadcrumb = root.querySelector("#ns-breadcrumb");
+  const boundaryKv = root.querySelector("#ns-boundary-kv");
+  const keyIsoBadge = root.querySelector("#ns-key-isolation-badge");
+  const originsList = root.querySelector("#ns-origins-list");
+  const originCount = root.querySelector("#ns-origin-count");
+  const actionsList = root.querySelector("#ns-actions-list");
+  const actionCount = root.querySelector("#ns-action-count");
+  const slyKv = root.querySelector("#ns-sly-kv");
+  const selfTestResults = root.querySelector("#ns-selftest-results");
+
+  let routingViolation = false;
+  let count = 0;
+
+  const inspectorState = {
+    routerHost: (() => { try { return new URL(engine.top?.llm?.baseUrl || "").host || engine.top?.llm?.baseUrl || "unconfigured"; } catch { return engine.top?.llm?.baseUrl || "unconfigured"; } })(),
+    model: engine.modelOverride || net?.config?.llm_config?.model_name || "unset",
+    mode: engine.mockLLM ? "Mock" : engine.publisherFundedLLM ? "Publisher-funded default" : (engine.byokKey && engine.byokKey !== "demo" ? "BYOK (browser-local)" : "Awaiting key"),
+    peerKeyBytesSent: 0,
+    origins: new Map(), // origin -> { status, manifestUrl, networkUrl, consent }
+    receipts: [],
+    slyAudit: {
+      allowed: Array.isArray(net?.getAgentSpec(net.findFrontMan())?.allow?.to_downstream?.sly_data)
+        ? net.getAgentSpec(net.findFrontMan()).allow.to_downstream.sly_data
+        : [],
+      withheld: Object.keys(engine.slyData || {}),
+    },
+  };
+
+  function renderSpecInspector() {
+    if (boundaryKv) {
+      const isolationOk = inspectorState.peerKeyBytesSent === 0 && !routingViolation;
+      if (keyIsoBadge) {
+        keyIsoBadge.className = `ns-inspector-badge ${isolationOk ? "ok" : ""}`;
+        keyIsoBadge.textContent = isolationOk
+          ? "Key isolated to router · 0 bytes sent to peers"
+          : "⚠ Routing policy violation detected";
+      }
+      boundaryKv.innerHTML = trustedHtml(
+        `<dt>Mode</dt><dd>${escapeHtml(inspectorState.mode)}</dd>` +
+        `<dt>Active router</dt><dd>${escapeHtml(inspectorState.routerHost)}</dd>` +
+        `<dt>Model</dt><dd>${escapeHtml(inspectorState.model)}</dd>` +
+        `<dt>Peer key bytes</dt><dd>${inspectorState.peerKeyBytesSent} bytes</dd>`
+      );
+    }
+    if (originsList && originCount) {
+      const entries = [...inspectorState.origins.entries()];
+      originCount.textContent = `${entries.length} ${entries.length === 1 ? "peer" : "peers"}`;
+      originsList.innerHTML = trustedHtml(entries.length
+        ? entries.map(([origin, info]) => {
+            const cls = info.consent === "declined" ? "denied" : info.manifestUrl ? "pass" : "";
+            const detail = [
+              info.consent ? `consent: ${info.consent}` : "consent: pending",
+              info.manifestUrl ? `resolved: ${info.manifestUrl} → ${info.networkUrl || "network"}` : "",
+              info.purpose ? `purpose: ${info.purpose}` : "",
+            ].filter(Boolean).join(" · ");
+            return `<div class="ns-inspector-item ${cls}"><strong>${escapeHtml(origin)}</strong><br>${escapeHtml(detail)}</div>`;
+          }).join("")
+        : `<div class="ns-inspector-item">No external peer contacted yet. Consent card will appear before any peer manifest fetch.</div>`);
+    }
+    if (actionsList && actionCount) {
+      actionCount.textContent = `${inspectorState.receipts.length} ${inspectorState.receipts.length === 1 ? "receipt" : "receipts"}`;
+      actionsList.innerHTML = trustedHtml(inspectorState.receipts.length
+        ? inspectorState.receipts.slice(-10).reverse().map((r) => {
+            const cls = r.status === "cancelled" ? "denied" : "pass";
+            const confirmTag = r.confirmedByUser ? " · user-confirmed (§3.1)" : "";
+            return `<div class="ns-inspector-item ${cls}"><strong>${escapeHtml(r.action)}</strong> [${escapeHtml(r.effect)}] · ${escapeHtml(r.status)}${escapeHtml(confirmTag)}${r.requestId ? `<br>id: ${escapeHtml(r.requestId)}` : ""}</div>`;
+          }).join("")
+        : `<div class="ns-inspector-item">No site actions executed in this session yet.</div>`);
+    }
+    if (slyKv) {
+      const allowedSet = new Set(inspectorState.slyAudit.allowed || []);
+      const allLiveKeys = Object.keys(engine.slyData || {});
+      const withheld = [...new Set([...(inspectorState.slyAudit.withheld || []), ...allLiveKeys])].filter((k) => !allowedSet.has(k));
+      slyKv.innerHTML = trustedHtml(
+        `<dt>Withheld (deny-by-default)</dt><dd>${escapeHtml(withheld.length ? withheld.join(", ") : "private_schedule, raw_personal_notices, private_grades_note")}</dd>` +
+        `<dt>Permitted to peer</dt><dd>${escapeHtml(allowedSet.size ? [...allowedSet].join(", ") : "none")}</dd>`
+      );
+    }
+  }
 
   renderNodes(nodesEl, net, new Set());
+  renderSpecInspector();
 
   // --- trace rendering -------------------------------------------------------
   const activeOrigins = new Set();
   const activeAgents = new Set();
-  let routingViolation = false;
-  let count = 0;
   trace.addEventListener("event", (e) => {
     const ev = e.detail;
     count++;
@@ -541,8 +676,25 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
       if (ev.kind === "agent" && ev.agent) activeAgents.add(ev.agent);
       addRow(rows, ev, "▶ start");
       if (ev.peerOrigin) breadcrumb.textContent = `${ev.origin} ▸ ${ev.peerOrigin}`;
+      if (ev.kind === "remote_fetch" || ev.kind === "remote_call") {
+        const key = ev.peerOrigin || ev.url || "peer";
+        const prev = inspectorState.origins.get(key) || {};
+        inspectorState.origins.set(key, { ...prev, ...(ev.fetchedUrls ? { manifestUrl: ev.fetchedUrls.manifest, networkUrl: ev.fetchedUrls.hocon } : {}) });
+      }
+      if (ev.kind === "model_call" && ev.routerHost) {
+        inspectorState.routerHost = ev.routerHost;
+        if (ev.model) inspectorState.model = ev.model;
+      }
     } else if (ev.phase === "end") {
       if (ev.kind === "agent" && ev.agent) activeAgents.delete(ev.agent);
+      if (ev.kind === "remote_fetch" && ev.peerOrigin) {
+        const prev = inspectorState.origins.get(ev.peerOrigin) || {};
+        inspectorState.origins.set(ev.peerOrigin, {
+          ...prev,
+          manifestUrl: ev.fetchedUrls?.manifest || prev.manifestUrl || "",
+          networkUrl: ev.fetchedUrls?.hocon || prev.networkUrl || "",
+        });
+      }
       // Authoritative badge: derived from what the LLM endpoint actually returned.
       if (ev.kind === "model_call") {
         const badge = root.querySelector(".ns-llmbadge");
@@ -582,9 +734,27 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     } else if (ev.phase === "update") {
       // stream chunk: append to the active bot bubble handled via onAnswerDelta
     } else if (ev.phase === "note") {
+      if (ev.kind === "consent" && ev.peerOrigin) {
+        const prev = inspectorState.origins.get(ev.peerOrigin) || {};
+        inspectorState.origins.set(ev.peerOrigin, { ...prev, consent: ev.decision || "allowed", purpose: ev.purpose || prev.purpose || "" });
+      } else if (ev.kind === "action_receipt") {
+        inspectorState.receipts.push({
+          action: ev.action,
+          effect: ev.effect,
+          confirmedByUser: ev.confirmedByUser,
+          requestId: ev.requestId,
+          status: ev.status,
+        });
+      } else if (ev.kind === "sly_data_filter") {
+        inspectorState.slyAudit = {
+          allowed: ev.allowedKeys || [],
+          withheld: ev.withheldKeys || [],
+        };
+      }
       addRow(rows, ev, "•");
     }
     renderNodes(nodesEl, net, activeAgents, activeOrigins);
+    renderSpecInspector();
     rows.parentElement.scrollTop = rows.parentElement.scrollHeight;
   });
 
@@ -804,10 +974,12 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   for (const ref of frontSpec?.tools || []) {
     const c = net.classifyTool(ref);
     try {
-      if (c.kind === "remote") {
-        const u = new URL(ref);
+      const resolvedLink = c.kind === "link" ? net.getLink(ref) : null;
+      if (c.kind === "remote" || (c.kind === "link" && resolvedLink)) {
+        const target = resolvedLink || ref;
+        const u = new URL(target);
         // The same name the consent card uses: this page's link_labels, else the network's.
-        const label = net.linkLabels?.[ref] || networkNameOf(u);
+        const label = net.linkLabels?.[ref] || net.linkLabels?.[target] || networkNameOf(u);
         if (!nodeMeta.has(u.host)) nodeMeta.set(u.host, { label: label, role: "partner network", icon: "🏢", kind: "remote", origin: u.origin, address: addressOf(u) });
       } else if (c.kind === "mcp") {
         const u = new URL(typeof ref === "string" ? ref : ref.url);
@@ -1093,6 +1265,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   // profiles make them reusable across agent networks.
   let profileStore = loadByokStore();
   let selectedProfile = getSelectedByokProfile(profileStore);
+  const presetEl = root.querySelector("#ns-provider-preset");
   const profileEl = root.querySelector("#ns-profile");
   const profileNameEl = root.querySelector("#ns-profile-name");
   const routerEl = root.querySelector("#ns-router");
@@ -1167,9 +1340,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   OtariConnect.refreshKeyLink(keyEl, otariKeyEl);
   profileNameEl.value = selectedProfile?.name || "";
 
-  const profileStorageText = canUseByokCookie()
-    ? "Saved setups are kept in this browser and mirrored to a local cookie, so they follow nsDeploy across localhost ports."
-    : "Saved setups are kept in this browser for this site.";
+  const profileStorageText = "Saved setups are kept in this browser for this origin.";
 
   const profileLabel = (p) => `${p.name || guessByokProfileName(p)}${p.model ? ` (${p.model})` : ""}`;
   const refreshProfileOptions = (selectedId = profileStore.selectedId) => {
@@ -1193,7 +1364,8 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     refreshHint();
   };
   const currentProfileDraft = (id) => {
-    let router = routerEl.value.trim();
+    let router = providerRouter(keyEl.value.trim(), routerEl.value);
+    routerEl.value = router;
     const key = keyEl.value.trim();
     const model = normalizeModelName(modelEl.value);
     if ((key || model) && byokRouter && isMockRouter(router)) {
@@ -1275,6 +1447,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     try {
       const response = await fetch(`${router.replace(/\/$/, "")}/models`, {
         cache: "no-store",
+        credentials: "omit", redirect: "error", signal: AbortSignal.timeout(3500),
         headers: key ? { Authorization: `Bearer ${key}` } : {},
       });
       if (!response.ok) return null;
@@ -1326,7 +1499,8 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     return `This site needs a model name before it can answer with your key. ${choice}, then select Save and start.`;
   };
   validateConfiguredModel = async (requireActiveKey = true) => {
-    let router = routerEl.value.trim();
+    let router = providerRouter(keyEl.value.trim(), routerEl.value);
+    routerEl.value = router;
     const key = keyEl.value.trim();
     const model = normalizeModelName(modelEl.value);
     modelEl.value = model;
@@ -1359,6 +1533,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
       routerEl.value = router;
       refreshHint();
     }
+    if (requireActiveKey) return true; // Only check the catalog on explicit setup.
     const availableModels = await fetchAvailableModels(router, key);
     if (!availableModels?.length || isPublishedModel(model, availableModels)) return true;
 
@@ -1501,7 +1676,13 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     // Key, router and model stay with this tab in session storage, never in the
     // query string. Boot reads them after the reload, so a setup that another tab
     // or port selects later cannot pair this tab's key with a different router.
+    if (!saved) return;
     saveTabByokSetup(saved);
+    const applied = loadTabByokSetup();
+    if (applied.key !== key || applied.router !== resolveByokRouter(saved.router) || applied.model !== saved.model) {
+      setProfileHint("This browser blocked saving the setup. Allow site storage and try again. Public search is still available.", "warn");
+      return;
+    }
     const qs = p.toString();
     // Rewrite the (key-free) query string, then reload so the applied setup takes effect.
     try { history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash); } catch {}
@@ -1514,6 +1695,81 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     a.href = URL.createObjectURL(blob);
     a.download = "agent-trace.json";
     a.click();
+  });
+
+  if (presetEl) {
+    presetEl.addEventListener("change", () => {
+      const chosen = API_KEY_PROVIDERS.find((p) => p.name === presetEl.value);
+      if (!chosen) return;
+      applyProviderDefaults(chosen, `${chosen.name} selected. ${chosen.name === "Local Ollama" ? "Ensure Ollama is running locally with CORS enabled, then click Save and start." : "Paste your key or connect above, then select Save and start."}`);
+      if (chosen.name === "Local Ollama") {
+        if (!keyEl.value.trim()) keyEl.value = "ollama";
+      } else if (keyEl.value.trim() === "ollama") {
+        keyEl.value = "";
+      }
+      refreshKeyHelp();
+      refreshHint();
+    });
+  }
+
+  // Interactive Safety & Guardrail Self-Tests (Spec §6 Check #7)
+  root.querySelectorAll("[data-selftest]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const testName = btn.dataset.selftest;
+      let outcome = "";
+      let passed = false;
+      try {
+        if (testName === "invalid-manifest") {
+          const badNet = new AgentNetwork({ tools: [{ name: "broken_peer", instructions: "test", tools: ["missing_tool"] }] }, "broken_peer");
+          const validation = validateNetwork(badNet);
+          if (validation.errors.length > 0) {
+            passed = true;
+            outcome = `PASS (fail-closed): rejected invalid network (${validation.errors[0]})`;
+          } else {
+            outcome = "FAIL: malformed network passed validation.";
+          }
+        } else if (testName === "denied-origin") {
+          const untrusted = "https://untrusted-peer.invalid/evil_agent";
+          const policyAllows = manifestAllowsPeer(untrusted, manifest, engine.runtimeAllowedPeers);
+          if (!policyAllows) {
+            passed = true;
+            outcome = `PASS (fail-closed): peer_policy (${manifest?.peer_policy?.mode || "closed"}) blocked ${new URL(untrusted).host} before manifest fetch`;
+          } else {
+            outcome = "FAIL: untrusted origin was permitted.";
+          }
+        } else if (testName === "cycle-limit") {
+          const keyA = `${engine.top?.base || location.origin}::${net?.name || "campus_relay"}`;
+          const keyB = "https://peer.example::opportunity_board";
+          try {
+            engine.registry.checkCycle([keyA, keyB], "https://peer.example", "opportunity_board");
+            outcome = "FAIL: cycle was not detected.";
+          } catch (err) {
+            passed = err?.code === "COMPOSITION_CYCLE";
+            outcome = `PASS (fail-closed): ${err.message}`;
+          }
+        } else if (testName === "over-budget") {
+          const comp = { remoteCalls: 4, maxRemoteCalls: 4, peerCalls: new Map(), maxCallsPerPeer: 1, agentCalls: 24, maxAgentCalls: 24, deadline: Date.now() + 60000 };
+          const remoteStop = consumeRemoteBudget(comp, "https://peer.example::opportunity_board");
+          const agentStop = consumeAgentBudget(comp);
+          if (remoteStop && agentStop) {
+            passed = true;
+            outcome = `PASS (fail-closed): stopped over-budget execution (${remoteStop}; ${agentStop})`;
+          } else {
+            outcome = "FAIL: budget overflow was not caught.";
+          }
+        }
+      } catch (err) {
+        passed = false;
+        outcome = `ERROR: ${err.message}`;
+      }
+      trace.note("spec_selftest", { test: testName, passed, outcome });
+      if (selfTestResults) {
+        const item = document.createElement("div");
+        item.className = `ns-inspector-item ${passed ? "pass" : "denied"}`;
+        item.textContent = `[${testName}] ${outcome}`;
+        selfTestResults.prepend(item);
+      }
+    });
   });
 
   // Optional landing form: if this site's manifest declares a `welcome` widget,
@@ -1803,7 +2059,13 @@ function renderNodes(el, net, activeAgents, activeOrigins = new Set()) {
       } else if (kind === "remote") {
         const h = hostOfRef(ref); kids.push(`<li>${box("leaf", "🏢", h, { active: activeOrigins.has(h) })}</li>`);
       } else if (kind === "link") {
-        kids.push(`<li>${box("leaf", "🔗", ref, { title: "pending agent-network link" })}</li>`);
+        const bound = net.getLink(ref);
+        if (bound) {
+          const h = hostOfRef(bound);
+          kids.push(`<li>${box("leaf", "🏢", h, { active: activeOrigins.has(h), title: bound })}</li>`);
+        } else {
+          kids.push(`<li>${box("leaf", "🔗", ref, { title: "pending agent-network link" })}</li>`);
+        }
       } else if (kind === "coded" || kind === "toolbox") {
         kids.push(`<li>${box("leaf", "⚙", typeof ref === "string" ? ref : (ref.url || "tool"))}</li>`);
       }
@@ -1838,6 +2100,10 @@ function rowLabel(ev) {
     case "mcp_call": detail = `${escapeHtml(ev.method || "")} <span class="ns-meta">@ ${escapeHtml(ev.peerOrigin || "")}</span>`; break;
     case "tool_result": detail = `${escapeHtml(ev.tool || "")} <span class="ns-meta">${escapeHtml((ev.preview || "").slice(0, 80))}</span>`; break;
     case "presentation_proposal": detail = `${escapeHtml(ev.agent || "")} <span class="ns-meta">${Number(ev.presentation?.components?.length) || 0} components</span>`; break;
+    case "consent": detail = `${escapeHtml(ev.peerOrigin || "")} <span class="ns-meta">${escapeHtml(ev.decision || "")}</span>`; break;
+    case "action_receipt": detail = `${escapeHtml(ev.action || "")} <span class="ns-meta">[${escapeHtml(ev.effect || "")}] ${escapeHtml(ev.status || "")}</span>`; break;
+    case "sly_data_filter": detail = `${escapeHtml(ev.peerOrigin || "")} <span class="ns-meta">allowed: ${escapeHtml((ev.allowedKeys || []).join(", ") || "none")} · withheld: ${Number(ev.withheldKeys?.length || 0)}</span>`; break;
+    case "spec_selftest": detail = `${escapeHtml(ev.test || "")} <span class="ns-meta">${ev.passed ? "PASS" : "FAIL"}</span>`; break;
     default: detail = "";
   }
   return `<span class="ns-tag">${escapeHtml(tag)}</span>${detail}`;

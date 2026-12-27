@@ -28,7 +28,7 @@
     "byok_router": "https://api.otari.ai/api/v1"
   },
   "allowed_peers": [
-    "http://127.0.0.1:8788"
+    "https://heetwave16.github.io"
   ],
   "peer_policy": {
     "mode": "closed",
@@ -76,6 +76,12 @@
     "module": "./site-actions.js",
     "bridge": "./bridge/action-bridge.html",
     "agentTools": [
+      "get_workspace_state",
+      "sync_external_connector",
+      "resolve_schedule_conflict",
+      "lock_study_block",
+      "adapt_workspace_focus",
+      "clear_or_reset_workspace",
       "search_campus",
       "read_plan",
       "save_to_plan",

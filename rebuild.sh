@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-export PEER_URL="${PEER_URL:-http://127.0.0.1:8788/opportunity_board}"
+export PEER_URL="${PEER_URL:-https://heetwave16.github.io/campusrelay/opportunity_board}"
 node create-network.mjs
 node tools/scripts/build_network.mjs dist/*.hocon --manifest dist/agent-manifest.json --runtime dist/runtime
 node tools/scripts/build_network.mjs dist/*.hocon --manifest dist/agent-manifest.json --runtime dist/runtime --check

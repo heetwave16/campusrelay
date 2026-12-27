@@ -1,6 +1,6 @@
-import {CampusStore,iso,shift,personalBrief,validateEntry,cleanEntry,findStudySlots,discoverCourseCodes} from './core.js'
+import {extractNotice,CampusStore,iso,shift,personalBrief,validateEntry,cleanEntry,findStudySlots,discoverCourseCodes} from './core.js'
 const key='campusrelay-v3'
-let saved,revision=0
+let saved,revision=0,stale=false
 try{saved=JSON.parse(localStorage.getItem(key)||localStorage.getItem('campusrelay-v2')||'null')}catch{}
 export let day=iso(new Date())
 export function restore(data){
@@ -38,14 +38,18 @@ export function persist(){
  let ok=true
  try{
  const previous=JSON.parse(localStorage.getItem(key)||'null')
- if((previous?.revision||0)!==revision)throw Error('Stale tab')
+ stale=(previous?.revision||0)!==revision
+ if(stale)throw Error('Stale tab')
  localStorage.setItem(key,JSON.stringify({entries:store.entries,plan:store.plan,prefs,revision:revision+1}))
  revision++
  }catch{ok=false}
  if(typeof document!=='undefined'){
  document.dispatchEvent(new Event('campuschange'))
  const el=document.querySelector('#storage')
- if(el&&!ok){el.hidden=false;el.textContent='Changes could not be saved. Download notices before reloading. Check other tabs and storage space.'}
+ if(el){
+   el.hidden=ok
+   el.textContent=ok?'':stale?'Another tab changed your workspace. Export edits before reloading.':'Changes are in this tab only. Export before closing or reloading.'
+ }
  }
  return ok
 }
@@ -101,7 +105,8 @@ export function loadDemoScenario(today=day){
  let added=0
  for(const item of demoItems){
   if(store.entries.some(e=>e.title===item.title&&e.date===item.date))continue
-  const res=store.add(item)
+  const parsed=extractNotice([item.title,item.date,item.start,item.end,item.room,item.detail].filter(Boolean).join('\n'),new Date(today+'T12:00:00'))
+  const res=store.add({...item,date:parsed.date||item.date,start:parsed.start||item.start,end:parsed.end||item.end,courseCode:parsed.courseCode||item.courseCode})
   if(res.ok){
    res.entry.shared=item.shared
    res.entry.added=Date.now()

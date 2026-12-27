@@ -11,12 +11,16 @@ export function validateEntry(e){
  if(e.url&&!safeUrl(e.url))return 'Use an HTTP or HTTPS source link.';
  return null;
 }
+export const scrub=value=>String(value??'').replace(/[\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\u{e0000}-\u{e007f}]/gu,'')
 export function cleanEntry(e,id){
+ e={...e,title:scrub(e.title),source:scrub(e.source),detail:scrub(e.detail),tags:e.tags?.map(scrub),room:scrub(e.room),courseCode:scrub(e.courseCode)}
+
  const room=typeof e.room==='string'?e.room.trim().slice(0,80):'';
  const courseCode=typeof e.courseCode==='string'?e.courseCode.trim().slice(0,40):'';
  return {
   id,
   ...(typeof e.providerId==="string"&&e.providerId.length<=1024?{providerId:e.providerId}:{}),
+  ...(e.connector?{connector:e.connector,syncMode:e.syncMode}:{}),
   category:e.category,
   title:e.title.trim(),
   date:e.date||'',
@@ -94,7 +98,7 @@ export function shift(date,n){let d=new Date(date+'T12:00:00');d.setDate(d.getDa
 export const minutes=t=>Number(t.slice(0,2))*60+Number(t.slice(3))
 export const clock=m=>pad(Math.floor(m/60))+':'+pad(m%60)
 export function extractNotice(raw,now=new Date()){
- const e=initialNotice(raw),s=e.detail.toLowerCase(),today=iso(now)
+ const e=initialNotice(scrub(raw)),s=e.detail.toLowerCase(),today=iso(now)
  const named=s.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[ ,]*(20\d\d)?\b/)
  const monthFirst=s.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+(\d{1,2})(?:st|nd|rd|th)?(?:[ ,]+(20\d\d))?\b/)
  const numeric=s.match(/\b(\d{1,2})[/.](\d{1,2})[/.](20\d\d)\b/)
@@ -153,12 +157,31 @@ export function parseCalendar(text){
  const read=k=>block.match(new RegExp('^'+k+'(?:;[^:\\n]*)?:(.*)$','mi'))?.[1]?.trim()||''
  const stamp=k=>{let v=read(k).match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(?:\d\d)?(Z)?)?$/);if(!v)return null;let d=v[1]+'-'+v[2]+'-'+v[3],t=v[4]?v[4]+':'+v[5]:'';if(v[6]){let x=new Date(d+'T'+t+':00Z');if(isNaN(x))return null;d=iso(x);t=clock(x.getHours()*60+x.getMinutes())}return {date:d,time:t}}
  const a=stamp('DTSTART'),b=stamp('DTEND'),zone=block.match(/DTSTART;TZID=([^:]+)/)?.[1]
- if(!a||read('RRULE')||read('STATUS')==='CANCELLED'||zone&&zone!==Intl.DateTimeFormat().resolvedOptions().timeZone||a.time&&(!b||b.date!==a.date)||!a.time&&b&&b.date!==shift(a.date,1)){skipped++;continue}
+ if(!a||read('STATUS')==='CANCELLED'||zone&&zone!==Intl.DateTimeFormat().resolvedOptions().timeZone||a.time&&(!b||b.date!==a.date)||!a.time&&b&&b.date!==shift(a.date,1)){skipped++;continue}
  const location=read('LOCATION').replace(/\\([,;])/g,'$1');
  const title=read('SUMMARY').replace(/\\([,;])/g,'$1');
  const courseCode=extractCourseCode(title+' '+read('DESCRIPTION'));
  let e={title,category:'Schedule',source:'Calendar import',url:safeUrl(read('URL')),tags:courseCode?[courseCode]:[],date:a.date,start:a.time,end:b?.time||'',detail:location||read('DESCRIPTION').slice(0,500),room:location.slice(0,80),courseCode}
- if(validateEntry(e))skipped++;else out.push(e)
+ if(validateEntry(e)){skipped++;continue}
+ const rule=read('RRULE')
+ const opts=Object.fromEntries(rule.split(';').map(s=>s.split('=')))
+ if(rule&&(!['DAILY','WEEKLY'].includes(opts.FREQ)||Object.keys(opts).some(k=>!['FREQ','COUNT','INTERVAL','UNTIL','BYDAY'].includes(k))||read('EXDATE'))){skipped++;continue}
+ const count=rule?Math.min(64,Number(opts.COUNT||32)):1
+ const interval=Number(opts.INTERVAL||1)
+ if(!Number.isInteger(count)||count<1||!Number.isInteger(interval)||interval<1){skipped++;continue}
+ const days=['SU','MO','TU','WE','TH','FR','SA']
+ const first=new Date(a.date+'T12:00:00').getDay()
+ const allowed=opts.BYDAY?.split(',')
+ let emitted=0
+ for(let n=0;n<=730&&emitted<count&&out.length<500;n++){
+  const d=shift(a.date,n),weekday=(first+n)%7
+  if(opts.UNTIL&&d.replaceAll('-','')>opts.UNTIL.slice(0,8))break
+  if(opts.FREQ==='WEEKLY'?(Math.floor((n+(first+6)%7)/7)%interval||(!allowed&&weekday!==first)):n%interval)continue
+  if(allowed&&!allowed.includes(days[weekday]))continue
+  out.push({...e,date:d,...(read('UID')?{providerId:'ical:'+read('UID')+(rule?':'+d:'')}:{})})
+  emitted++
+ }
+ if(!emitted)skipped++
  }
  return {out,skipped}
 }
