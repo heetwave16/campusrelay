@@ -12,6 +12,12 @@ export function studyWindow(prefs={}){
  return ['09:00','20:00']
 }
 
+export function isIssueSprint(entry){
+ return !entry.shared&&entry.source==='Personal planner'&&Array.isArray(entry.tags)&&entry.tags.includes('Study block')&&
+  /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/[1-9]\d*$/.test(entry.url)&&
+  /^\d{4}-\d{2}-\d{2}$/.test(entry.sprintUntil)&&entry.start&&entry.end&&minutes(entry.end)-minutes(entry.start)===45
+}
+
 export function planWeek(store,prefs={},now=new Date(),postpone=''){
  const today=iso(now),last=shift(today,6)
  const nowMin=now.getHours()*60+now.getMinutes()
@@ -19,20 +25,25 @@ export function planWeek(store,prefs={},now=new Date(),postpone=''){
  const [start,end]=studyWindow(prefs)
  const saved=new Set(store.plan)
  const active=store.entries.filter(e=>!e.done)
+ // Board sprints have a local review horizon, never a fabricated GitHub deadline.
+ const sprints=active.filter(e=>saved.has(e.id)&&isIssueSprint(e)&&e.sprintUntil>=today)
+  .map(e=>({id:e.id,title:e.title,date:e.sprintUntil,issue:e.url}))
  const due=active.filter(e=>e.category==='Academic'&&e.date>=today&&e.date<=last)
+   .concat(sprints)
    .sort((a,b)=>(a.date+cutoffFor(a,end)).localeCompare(b.date+cutoffFor(b,end))||a.id.localeCompare(b.id))
  const linked=new Map(store.entries.filter(e=>e.studyFor&&saved.has(e.id)).map(e=>[e.studyFor,e]))
+ for(const entry of active)if(isIssueSprint(entry))linked.set(entry.id,entry)
  const occupied=active.filter(e=>saved.has(e.id)&&e.start&&e.end&&e.date>=today&&e.date<=last)
  const rows=[],reserved=[...occupied]
  const load=new Map()
- for(const e of occupied)if(e.studyFor)load.set(e.date,(load.get(e.date)||0)+1)
+ for(const e of occupied)if(e.studyFor||isIssueSprint(e))load.set(e.date,(load.get(e.date)||0)+1)
  const overlaps=(a,b)=>a.date===b.date&&a.start<b.end&&b.start<a.end
  for(const task of due){
   const old=linked.get(task.id)
   if(old?.done)continue
   const cutoff=cutoffFor(task,end)
   const limit=task.date+cutoff
-  const base={taskId:task.id,title:task.title,due:task.date,cutoff,exact:!!cutoffFor(task,''),blockId:old?.id||''}
+  const base={issue:task.issue,taskId:task.id,title:task.title,due:task.date,cutoff,exact:!!cutoffFor(task,''),blockId:old?.id||''}
   const previous=old?{date:old.date,start:old.start,end:old.end}:null
   const clash=old&&occupied.find(e=>e!==old&&overlaps(old,e))
   const missed=old&&(old.date<today||old.date===today&&minutes(old.end)<=nowMin)
@@ -86,7 +97,7 @@ export function approveWeek(store,prefs,shown,now=new Date(),postpone=''){
   const slot={date:r.date,start:r.start,end:r.end}
   if(r.blockId){
    const entry=copy.entries.find(e=>e.id===r.blockId)
-   if(!entry||entry.shared||entry.studyFor!==r.taskId)return false
+   if(!entry||entry.shared||(entry.studyFor!==r.taskId&&!isIssueSprint(entry)))return false
    Object.assign(entry,slot)
   }else{
    const result=copy.add({...slot,title:('Study · '+r.title).slice(0,180),category:'Schedule',source:'Personal planner',detail:'Private preparation session',tags:['Study block']})

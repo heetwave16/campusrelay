@@ -98,3 +98,4 @@ html:not(.relay-live) .triage{display:none}
  #adaptive-week .line,#adaptive-week .solid{min-height:42px}
  #adaptive-week .week-row .foot{margin:3px 0}
 }
+#adaptive-week .keep-original{margin-top:10px}

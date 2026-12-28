@@ -1,4 +1,4 @@
-import {studyWindow} from './adaptive.js'
+import {studyWindow,isIssueSprint} from './adaptive.js'
 import {extractNotice,CampusStore,iso,shift,personalBrief,validateEntry,cleanEntry,findStudySlots,discoverCourseCodes} from './core.js'
 const key='campusrelay-v3'
 let saved,revision=0,stale=false,unsaved=false
@@ -11,6 +11,7 @@ export function restore(data){
   seen.add(item.id)
   if(item.studyFor)links.set(item.id,item.studyFor)
   entries.push({...cleanEntry(item,item.id),done:item.done===true,shared:item.shared===true,added:Number(item.added)||0})
+  if(isIssueSprint(item))entries.at(-1).sprintUntil=item.sprintUntil
  }
  for(const entry of entries){
   const link=links.get(entry.id)

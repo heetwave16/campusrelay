@@ -171,7 +171,7 @@ export function mountSpace(ui){
 
  function card(){
   const p=pending.item
-  return '<article class="ghost-card"><small>PROPOSED · '+esc(p.date)+(p.shared?' · Shared with AI':' · Private')+'</small><strong>'+esc(p.title)+'</strong><p>'+esc(p.previousSlot?p.previousSlot.date+' '+p.previousSlot.start+' → ':'')+esc(p.start?p.start+' – '+p.end:'Asynchronous')+'</p><div class="foot">'+action('yes','Approve & Apply ✓','solid')+action('no','Decline ✕')+'</div></article>'
+  return '<article class="ghost-card"><small>PROPOSED · '+esc(p.date)+(p.shared?' · Shared with AI':' · Private')+'</small><strong>'+esc(p.title)+'</strong><p>'+esc(p.previousSlot?p.previousSlot.date+' '+p.previousSlot.start+' → ':'')+esc(p.start?p.start+' – '+p.end:'Asynchronous')+'</p>'+(p.sprintUntil?'<p>Keep the issue link and suggest replacement times through '+esc(p.sprintUntil)+'.</p>':'')+'<div class="foot">'+action('yes','Approve & Apply ✓','solid')+action('no','Decline ✕')+'</div></article>'
  }
  function decide(ok){
   if(!pending)return
@@ -217,11 +217,16 @@ export function mountSpace(ui){
   if(await propose({...e,...slot,previousSlot:{date:e.date,start:e.start}},'resolve_schedule_conflict'))
    commit('resolve_schedule_conflict',()=>{Object.assign(e,slot);return true})
  }
- async function sprint(title,slot){
+ async function sprint(title,slot,url=''){
   if(!slot||!future(slot.date,slot.start))return toast('No available slot. Check your plan for a new gap.')
   const entry={...slot,title:('Study · '+title).slice(0,180),category:'Schedule',source:'Personal planner',detail:'',tags:['Study block']}
+  if(url){
+   if(busy().some(e=>e.url===url&&e.sprintUntil))return toast('This issue already has a session in My plan.')
+   Object.assign(entry,{url,sprintUntil:shift(day,6),detail:'Open the issue on GitHub to check its current status.'})
+  }
   if(await propose(entry,'lock_study_block'))commit('lock_study_block',()=>{
    const r=store.add(entry)
+   if(r.ok&&url)Object.assign(r.entry,{sprintUntil:entry.sprintUntil,shared:false})
    return r.ok&&store.save(r.entry.id,store.version).ok
   })
  }
@@ -308,7 +313,7 @@ export function mountSpace(ui){
  function showIssues(){
   const list=$('issue-list')
   if(!list)return
-  suggestions=gaps()
+  suggestions=gaps().filter(s=>s.date<=shift(day,6))
   list.innerHTML=issues.map((r,i)=>{
    const g=suggestions[i]
    return '<article><a target="_blank" rel="noopener noreferrer" href="'+esc(r.url)+'">'+esc(r.title)+' ↗</a><small>'+esc(g?g.date+' · '+g.start+'–'+g.end:'No free slot this week')+'</small>'+(g?action('stage:'+i,'Stage 45m Sprint'):'')+'</article>'
@@ -345,9 +350,10 @@ export function mountSpace(ui){
    html+='<article class="week-row '+r.state+'"><div><small>'+label+'</small>'+
      (old?'<s>'+esc(when(old.date,old.start))+'</s>':'')+
      (r.start?'<b>'+esc(when(r.date,r.start)+'–'+r.end)+'</b>':'')+'</div>'+
-     '<div><strong>'+esc(r.title)+'</strong><p>Due '+esc(when(r.due,r.exact?r.cutoff:'').trim())+' · '+esc(r.reason)+'</p></div><div class="foot">'+
+     '<div><strong>'+esc(r.title)+'</strong><p>'+(r.issue?'Flexible through ':'Due ')+esc(when(r.due,r.exact?r.cutoff:'').trim())+' · '+esc(r.reason)+'</p></div><div class="foot">'+
+     (r.issue?'<a class="jump" href="'+esc(r.issue)+'" target="_blank" rel="noopener noreferrer">Open issue ↗</a>':'')+
      (r.state==='saved'?action('later:'+r.blockId,'Can’t make it'):'')+
-     (r.blockId?action('complete:'+r.blockId,'Studied'):r.state==='blocked'?action('review-task:'+r.taskId,'Review deadline'):'')+'</div></article>'
+     (r.blockId?action('complete:'+r.blockId,'Mark complete'):r.state==='blocked'?action('review-task:'+r.taskId,'Review deadline'):'')+'</div></article>'
   }
   html+='</div>'
   if(pendingRows.length){
@@ -355,7 +361,7 @@ export function mountSpace(ui){
    html+='<footer><p>45 min each · Private. Only proposed changes will be saved.</p><div class="foot">'+
     action('approve-week','Approve '+n+(n===1?' block':' blocks'),'solid')+action('decline-week','Not now')+'</div></footer>'
   }else if(!blocked.length)html+='<footer><p>Miss a session or add a clash and a new time will appear here.</p>'+action('plan-export','Export calendar')+'</footer>'
-  if(postpone)html+='<div class="foot">'+action('keep-week','Keep original time')+'</div>'
+  if(postpone)html+='<div class="foot keep-original">'+action('keep-week','Keep original time')+'</div>'
   add(panel,html)
   if(moved.length)pulse(panel)
   log('Local planner',pendingRows.length+' proposed · '+Math.ceil(performance.now()-started)+' ms')
@@ -426,7 +432,11 @@ export function mountSpace(ui){
    case 'approve-week':approve();break
    case 'plan-export':screen.querySelector('[data-do=export]')?.click();break
    case 'review-task':ui.edit(store.entries.find(e=>e.id===id),true);break
-   case 'later':postpone=id;updateWeek(true);break
+   case 'later':
+    postpone=id
+    updateWeek(true)
+    $('adaptive-week').querySelector('.move,.blocked')?.scrollIntoView({block:'center'})
+    break
    case 'keep-week':postpone='';updateWeek(true);break
    case 'decline-week':
     postpone=''
@@ -435,7 +445,7 @@ export function mountSpace(ui){
     updateWeek(true);break
    case 'restore-week':declinedVersion=-1;updateWeek(true);break
    case 'scout':await scout();break
-   case 'stage':await sprint(issues[id].title,suggestions[id]);break
+   case 'stage':await sprint(issues[id].title,suggestions[id],issues[id].url);break
    case 'resolve':await resolveClash(id);break
    case 'yes':case 'no':decide(type==='yes');break
    case 'timer':{
