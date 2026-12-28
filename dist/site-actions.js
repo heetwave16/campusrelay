@@ -328,7 +328,7 @@ export function registerActions(registry) {
 
       if ((deadlineId && !targetDeadline?.date) || Boolean(date)!==Boolean(start)) return {ok:false,reason:'Check the deadline and supply date and start together.'}
       const deadlineDate = targetDeadline?.date || shift(day, 7)
-      const cutoff=targetDeadline?.start || targetDeadline?.detail?.match(/^Check time before planning · (\d{2}:\d{2})/)?.[1]
+      const cutoff=targetDeadline?.start || targetDeadline?.dueTime || targetDeadline?.detail?.match(/^Check time before planning · (\d{2}:\d{2})/)?.[1]
       let chosen = null
       if (date && start) {
         if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(start)) return { ok: false, reason: 'Enter a valid HH:MM start time.' }

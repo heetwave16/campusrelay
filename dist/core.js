@@ -6,6 +6,7 @@ export function validateEntry(e){
  if(e.date && (!/^\d{4}-\d{2}-\d{2}$/.test(e.date)||Number.isNaN(Date.parse(e.date))||new Date(e.date).toISOString().slice(0,10)!==e.date))return 'Enter a valid date.';
  if([e.start,e.end].some(x=>x&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(x)))return 'Enter valid times.';
  if((e.start||e.end)&&(!e.date||!e.start||!e.end||e.end<=e.start))return 'Use a date and a time range with end after start.';
+ if(e.dueTime&&(!e.date||typeof e.dueTime!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(e.dueTime)))return 'Use a valid date and deadline time.';
  if(typeof e.source!=='string'||!e.source.trim()||e.source.length>160)return 'Name the source so the notice can be verified.';
  if(typeof e.detail!=='string'||e.detail.length>3000)return 'Details must be at most 3,000 characters.';
  if(e.url&&!safeUrl(e.url))return 'Use an HTTP or HTTPS source link.';
@@ -13,7 +14,7 @@ export function validateEntry(e){
 }
 export const scrub=value=>String(value??'').replace(/[\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\u{e0000}-\u{e007f}]/gu,'')
 export function cleanEntry(e,id){
- e={...e,title:scrub(e.title),source:scrub(e.source),detail:scrub(e.detail),tags:e.tags?.map(scrub),room:scrub(e.room),courseCode:scrub(e.courseCode)}
+ e={...e,title:scrub(e.title),source:scrub(e.source),detail:scrub(e.detail),tags:Array.isArray(e.tags)?e.tags.map(scrub):[],room:scrub(e.room),courseCode:scrub(e.courseCode)}
 
  const room=typeof e.room==='string'?e.room.trim().slice(0,80):'';
  const courseCode=typeof e.courseCode==='string'?e.courseCode.trim().slice(0,40):'';
@@ -24,6 +25,7 @@ export function cleanEntry(e,id){
   category:e.category,
   title:e.title.trim(),
   date:e.date||'',
+  dueTime:e.category==='Academic'&&e.date?e.dueTime||'':'',
   start:e.start||'',
   end:e.end||'',
   source:e.source.trim(),
@@ -211,6 +213,7 @@ export function parseEml(text,now=new Date()){
 
 export function prepareImport(e){
  if(e&&typeof e.detail==='string'&&(e.start||e.end)&&(!e.date||!e.start||!e.end||e.end<=e.start)){
+ if(e.category==='Academic'&&e.date&&e.start&&!e.end)return {...e,dueTime:e.start,start:'',end:'',detail:('Deadline time · '+e.start+'\n'+e.detail).slice(0,3000)}
  const note='Check time before planning · '+[e.start,e.end].filter(Boolean).join(' – ')
  return {...e,start:'',end:'',detail:(note+'\n'+e.detail).slice(0,3000),warning:note}
  }
