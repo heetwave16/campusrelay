@@ -127,6 +127,9 @@ export function slots(list,date,length=45,from=540){
  }
  return options
 }
+export function nextMinute(now=new Date()){
+ return Math.ceil((now.getHours()*60+now.getMinutes()+now.getSeconds()/60+now.getMilliseconds()/60000)/15)*15
+}
 export function findStudySlots(entries,plan,fromDate,length=45,deadlineDate='',daysAhead=7,nowMinutes=540){
  const planned=entries.filter(e=>plan.includes(e.id)&&!e.done&&e.date>=fromDate);
  if(deadlineDate && deadlineDate<fromDate)return []
@@ -135,7 +138,9 @@ export function findStudySlots(entries,plan,fromDate,length=45,deadlineDate='',d
  for(let i=0;i<=daysAhead;i++){
   const d=shift(fromDate,i);
   if(d>endLimit)break;
-  const startFrom=i===0?Math.max(540,nowMinutes):540;
+  const today=iso(new Date())
+  if(d<today)continue
+  const startFrom=Math.max(540,i===0?nowMinutes:0,d===today?nextMinute():0)
   for(const slot of slots(planned,d,length,startFrom)){
    found.push(slot);
    if(found.length>=8)return found;

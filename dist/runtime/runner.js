@@ -97,18 +97,18 @@ export function consumeAgentBudget(composition, now = Date.now()) {
   return null;
 }
 
-// Whether a message's 90 seconds are up for a call that would start now. The message's
+// Whether a message's 30 seconds are up for a call that would start now. The message's
 // clock answers when it has one, so a call that starts while the visitor has a dialog
 // open is not skipped as late, as a model call running then is not stopped.
 function timeIsUp(composition, now) {
   return composition.clock ? composition.clock.isUp(now) : now >= composition.deadline;
 }
 
-// What the visitor reads when a message's 90 seconds run out before its agents finish.
-export const OUT_OF_TIME = "The agents did not finish within the 90 seconds each message gets. Try again, or if your AI model is slow, choose a faster one in ⚙ AI model settings.";
+// What the visitor reads when a message's 30 seconds run out before its agents finish.
+export const OUT_OF_TIME = "The agents did not finish within the 30 seconds each message gets. Try again, or if your AI model is slow, choose a faster one in ⚙ AI model settings.";
 
 // The message's deadline as a signal for its model calls, on this site and in partner
-// networks. It aborts when the agents' 90 seconds are up, so a model call still running
+// networks. It aborts when the agents' 30 seconds are up, so a model call still running
 // stops there and a later one fails at once. The time the visitor spends on a dialog is
 // theirs: Engine.askVisitor pauses the clock while one is open, moves the deadline on by
 // as long, and resumes it.
@@ -140,7 +140,7 @@ export class DeadlineClock {
     if (this.pausedAt === null) this.pausedAt = Date.now();
   }
 
-  // Whether the message's 90 seconds are up at `now` by this clock: at once when it has
+  // Whether the message's 30 seconds are up at `now` by this clock: at once when it has
   // stopped the message's calls, and by the time it stopped at while it is paused.
   isUp(now = Date.now()) {
     return this.signal.aborted || (this.pausedAt ?? now) >= this.composition.deadline;
@@ -541,7 +541,7 @@ export async function executeToolCalls(ctx, calls, parentSpan, chain, { maxConcu
 
 export async function dispatchToolCall(ctx, entry, args, parentSpan, chain) {
   const { trace } = ctx;
-
+  ctx.composition?.clock?.signal.throwIfAborted()
   if (entry.kind === "presentation") {
     if (!ctx.presentationOutput) throw new Error("No presentation output is available for this invocation.");
     const normalized = normalizePresentation(args.presentation, ctx.invocation);

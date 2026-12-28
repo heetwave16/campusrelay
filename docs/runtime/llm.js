@@ -125,12 +125,14 @@ export class LlmClient {
         headers["anthropic-dangerous-direct-browser-access"] = "true";
       }
       const resp = await fetch(`${this.baseUrl}/chat/completions`, {
-        method: "POST",
+        method: "POST", credentials:"omit", redirect:"error", referrerPolicy:"no-referrer",
         headers,
         body: JSON.stringify(body),
         signal,
       });
       if (!resp.ok) {
+        if(resp.status===402 && /^https:\/\/(eu\.)?api\.otari\.ai\/api\/v1$/.test(this.baseUrl))
+          this.trace?.note('otari_balance',{model})
         const txt = await resp.text().catch(() => "");
         // A publisher-funded router's plain-text refusal (its free allowance is used
         // up, say) is written for the visitor, so show it as it is. The trace keeps the

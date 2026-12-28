@@ -203,6 +203,19 @@ export class Engine {
   }
 
   // Compile the origin's own published front network.
+  applyProvider({key,router,model}) {
+    if(this.currentClock) throw Error('Stop the active turn before switching providers.')
+    this.byokKey=key
+    this.routerOverride=router
+    this.modelOverride=model
+    this.userRouter={baseUrl:router,mock:false,publisherFunded:false}
+    this.publisherFundedLLM=this.mockLLM=false
+    this.top.llm=new LlmClient({...this.userRouter,apiKey:key,trace:this.trace})
+    for(const session of this.registry.cache.values())session.llm=this.top.llm
+    this.history.length=0
+    this.actionPresentations.clear()
+  }
+
   async loadTop() {
     const span = this.trace.start("compile", { origin: hostOf(this.originUrl), what: "top network" });
     try {
@@ -596,10 +609,10 @@ export class Engine {
       maxCallsPerPeer: 1,
       agentCalls: 0,
       maxAgentCalls: 24,
-      deadline: Date.now() + 90_000,
+      deadline: Date.now() + 30_000,
     };
     // The message's model calls, here and in partner networks, stop at its deadline.
-    composition.clock = new DeadlineClock(composition);
+    this.currentClock = composition.clock = new DeadlineClock(composition);
     try {
       const ctx = this._makeCtx({
         network: this.top.network,
@@ -638,6 +651,7 @@ export class Engine {
       this.trace.fail(runSpan, err);
       throw err;
     } finally {
+      if(this.currentClock===composition.clock)this.currentClock=null;
       composition.clock.end();
     }
   }

@@ -11,6 +11,10 @@ export function checkRequest(request,key,router,peer){
  if(isPeer && (request.method!=='GET'||url.search||request.headers.has('authorization')))
    throw Error('Only anonymous metadata reads may contact the board')
  if(!key||key==='demo')return 'no-key'
+ if(router==='https://generativelanguage.googleapis.com/v1beta/openai'&&!isPeer&&request.method==='GET'&&
+   url.href==='https://generativelanguage.googleapis.com/v1beta/models'&&request.headers.get('x-goog-api-key')===key)return 'router'
+ if(router && request.method==='GET' && url.href===router.replace(/\/$/,'')+'/models' && !isPeer &&
+   (request.headers.get('authorization')==='Bearer '+key||request.headers.get('x-api-key')===key))return 'router'
  const headers=[...request.headers].filter(([name])=>name!=='authorization')
  if([request.url,JSON.stringify(headers),request.bodyText||''].some(s=>s.includes(key)||s.includes(encodeURIComponent(key))))
    throw Error('Credential outside router authorization')
@@ -99,7 +103,15 @@ export function protect(engine,ref,prompt=ask,showMatches=matchLocally){
  const execute=engine.actions.execute.bind(engine.actions)
  engine.actions.execute=(plan,...rest)=>{
    if(engine.byokKey&&engine.byokKey!=='demo'&&plan.some(p=>JSON.stringify(p.args).includes(engine.byokKey)))throw Error('Credential in action arguments')
-   return execute(plan,...rest)
+   const action=plan[0]?.entry?.name
+   for(const step of plan)globalThis.__campusUi?.spotlight?.(step.entry?.name,step.args?.id||step.args?.deadlineId)
+   const span=action&&engine.trace?.start('workspace_action',{action})
+   const result=execute(plan,...rest)
+   if(!span)return result
+   return result.then(rows=>{
+     engine.trace.end(span,{status:!rows?'declined':rows.some(r=>r.result?.ok===false)?'failed':'ok'})
+     return rows
+   },error=>{engine.trace.end(span,{status:'failed'});throw error})
  }
 }
 
@@ -162,6 +174,7 @@ export function mountBoard(engine,ref){
        a.href=record.url;a.textContent=record.title;a.target='_blank';a.rel='noopener noreferrer'
        output.append(document.createElement('br'),a)
      }
+     document.dispatchEvent(new CustomEvent('relay-issues',{detail:records}))
      matchLocally(records.map(r=>r.url).join(' '))
    }catch{output.textContent='Board unavailable. Check the peer address, browser permissions and GitHub rate limit.'}
    finally{button.disabled=false}

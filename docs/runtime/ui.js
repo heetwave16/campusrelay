@@ -6,6 +6,7 @@
 // (--ns-primary, --ns-bg, --ns-font, etc.) set on the host page; this module
 // imposes layout, not brand.
 
+import {discover,endpoint,modelId,safeBase} from './catalog.js'
 import { AgentNetwork, ChatMessageType, validateNetwork } from "./kernel.js";
 import {
   deleteByokProfile,
@@ -44,7 +45,7 @@ export const API_KEY_PROVIDERS = [
     keyUrl: OtariConnect.KEYS_PAGE_URL,
     router: OtariConnect.ROUTER,
     model: OtariConnect.MODEL,
-    keyPrefixes: [OtariConnect.KEY_PREFIX],
+    keyPrefixes: [OtariConnect.KEY_PREFIX,"tk_"],
     accessNote: "Billing may be required",
   },
   // An otari.ai key belongs to one region, and the other region's gateway refuses it with
@@ -55,7 +56,7 @@ export const API_KEY_PROVIDERS = [
     keyUrl: OtariConnect.KEYS_PAGE_URL,
     router: OtariConnect.EU_ROUTER,
     model: OtariConnect.MODEL,
-    keyPrefixes: [OtariConnect.EU_KEY_PREFIX],
+    keyPrefixes: [OtariConnect.EU_KEY_PREFIX,"tk_v1_eu_","tk_eu_","otk_eu_"],
     accessNote: "Billing may be required",
     button: false,
   },
@@ -91,7 +92,7 @@ export const API_KEY_PROVIDERS = [
     keyUrl: "https://platform.openai.com/api-keys",
     router: "https://api.openai.com/v1",
     model: "gpt-5.5",
-    keyPrefixes: ["sk-proj-", "sk-svcacct-"],
+    keyPrefixes: ["sk-"],
     accessNote: "Billing may be required",
   },
   {
@@ -372,10 +373,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   // The Connect buttons need an https page (or this computer's own address) in its own tab.
   const canConnect = OpenRouterConnect.isAvailable();
   const canConnectOtari = OtariConnect.isAvailable();
-  const connectNames = [canConnectOtari && "Connect with Otari (US or EU)", canConnect && "Connect with OpenRouter"].filter(Boolean).join(" or ");
-  const setupMessage = connectNames
-    ? `To start, connect an AI provider. In ⚙ ${AI_MODEL_SETTINGS_LABEL}, select ${connectNames}. Or choose a provider, create a key on its site, paste it into the API key field and select Save and start. Your key is saved in this browser.`
-    : `To start, add an AI provider key. In ⚙ ${AI_MODEL_SETTINGS_LABEL}, choose a provider, create a key on its site, and paste it into the API key field. Then select Save and start. Your key is saved in this browser.`;
+  const setupMessage = 'Paste a key in AI model settings to see available models. Save and start stores it in this browser for this site.'
   const chatSlot = root.querySelector('[data-ns-slot="chat"]');
   const agentsSlot = root.querySelector('[data-ns-slot="agents"]');
   const activitySlot = root.querySelector('[data-ns-slot="activity"]');
@@ -398,7 +396,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
       <label>Provider profile
         <select id="ns-provider-preset">
           <option value="">Choose a provider profile…</option>
-          ${API_KEY_PROVIDERS.map((p) => `<option value="${escapeHtml(p.name)}">${escapeHtml(p.name)} (${escapeHtml(p.model)})</option>`).join("")}
+          ${API_KEY_PROVIDERS.map((p) => `<option value="${escapeHtml(p.name)}">${escapeHtml(p.name)}</option>`).join("")}
         </select>
       </label>
       <label>Saved setup <select id="ns-profile"></select></label>
@@ -410,7 +408,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
         <div class="ns-key-providers">${providerLinksHtml}</div>
         <div class="ns-hint">Free tiers have usage limits and may vary by region. Other providers may require billing.</div>
       </div>
-      <label><span>API key <span aria-hidden="true">*</span></span><input id="ns-key" type="password" autocomplete="off" placeholder="Paste your API key" required aria-required="true"></label>
+      <label><span>API key <span aria-hidden="true">*</span></span><input id="ns-key" type="password" data-1p-ignore data-lpignore="true" spellcheck="false" autocomplete="off" placeholder="Paste your API key" required aria-required="true"></label>
       <div class="ns-openrouter-key" hidden>
         <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer">Manage this key on OpenRouter <span aria-hidden="true">↗</span></a>
         <div class="ns-hint">See what it spends, set a spending limit, or revoke it.</div>
@@ -430,10 +428,10 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
       ${canConnectOtari ? `<div class="ns-hint">Connect with Otari: pick the region your Otari account is in, sign in to otari.ai and approve a key for this site, with nothing to copy. You choose its spending limit and when it expires.</div>` : ""}
       ${canConnect ? `<div class="ns-hint">Connect with OpenRouter: sign in and approve a key for this site, with nothing to copy. It uses a free model, which has a daily limit.</div>` : ""}
       <details class="ns-settings-advanced">
-        <summary>Advanced settings (optional)</summary>
+        <summary>Custom base URL &amp; saved profiles</summary>
         <div class="ns-settings-advanced-body">
           <label>Setup name (optional) <input id="ns-profile-name" placeholder="Local model, Google AI Studio, Groq"></label>
-          <label><span id="ns-model-label">Model (optional)</span> <input id="ns-model" list="ns-model-options" placeholder="Uses this site's model"></label>
+          <label><span id="ns-model-label">Search models or type an ID</span> <input id="ns-model" list="ns-model-options" placeholder="Search or enter a model ID"></label>
           <datalist id="ns-model-options"></datalist>
           <div class="ns-hint">Otari US uses https://api.otari.ai/api/v1. For tool calls try alibaba/qwen-3.5-35b-a3b. Google AI Studio keys select Gemini automatically. Use a private browser profile.</div>
           <label>Provider URL (optional) <input id="ns-router" placeholder="Uses the configured default"></label>
@@ -460,7 +458,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
       ${engine.mockLLM
         ? `<div class="ns-llmbadge mock" title="The default router is a deterministic mock — it ignores the model name. Add a real key + router in ⚙ settings.">⚠ MOCK LLM — no real model</div>`
         : needsByok
-          ? `<div class="ns-llmbadge error" title="${escapeHtml(setupMessage)}">API key required</div>`
+          ? `<div class="ns-llmbadge pending" title="${escapeHtml(setupMessage)}">Local mode</div>`
         : `<div class="ns-llmbadge pending" title="Configured router: ${escapeHtml(engine.top?.llm?.baseUrl || "")}. It will be verified by the first response.">LLM configured — awaiting verification</div>`}
       <div class="ns-breadcrumb" id="ns-breadcrumb">${escapeHtml(location.host)}</div>
       <button class="ns-devtoggle" id="ns-devtoggle" title="Show the technical execution trace">⚙ Developer</button>
@@ -473,7 +471,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
       ${settingsSlot ? "" : settingsHtml}
       <div class="ns-inputbar" data-turn-active="false">
         <input id="ns-input" class="ns-input" placeholder="Type a request…" />
-        <button id="ns-send" class="ns-send">Send</button>
+        <button id="ns-stop" type="button" hidden>Stop</button><button id="ns-send" class="ns-send">Send</button>
         <button id="ns-newchat" title="Clear conversation history" style="background:transparent;color:var(--ns-muted,#888);border:1px solid var(--ns-border,#ccc)">New chat</button>
       </div>
     </div>`;
@@ -796,6 +794,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   let actionSubmissionBusy = false;
   const idlePlaceholder = input.getAttribute("placeholder") || "Type a request…";
   function setTurnInputState(active) {
+    root.querySelector("#ns-stop").hidden=!active;
     inputBar.dataset.turnActive = String(active);
     inputBar.classList.toggle("ns-steering-active", active);
     sendBtn.classList.toggle("ns-send-steering", active);
@@ -1434,38 +1433,11 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   const applyProviderDefaults = (provider, message) => {
     formProvider = provider;
     routerEl.value = provider.router;
-    modelEl.value = provider.model;
+    modelEl.value = "";
     profileNameEl.value = provider.name;
     profileEl.value = "";
     if (message) setProfileHint(message);
     refreshHint();
-  };
-  const fetchAvailableModels = async (router, key) => {
-    if (!router || isMockRouter(router)) return null;
-    // The model check must not send a visitor's key to the router this site pays for.
-    if (key && isPublisherFundedRouter(manifest, router)) return null;
-    try {
-      const response = await fetch(`${router.replace(/\/$/, "")}/models`, {
-        cache: "no-store",
-        credentials: "omit", redirect: "error", signal: AbortSignal.timeout(3500),
-        headers: key ? { Authorization: `Bearer ${key}` } : {},
-      });
-      if (!response.ok) return null;
-      const body = await response.json();
-      const models = (Array.isArray(body?.data) ? body.data : [])
-        .map((item) => normalizeModelName(item?.id))
-        .filter(Boolean);
-      modelOptionsEl.replaceChildren();
-      for (const id of models) {
-        const option = document.createElement("option");
-        option.value = id;
-        modelOptionsEl.appendChild(option);
-      }
-      return models;
-    } catch {
-      // Not every OpenAI-compatible provider publishes a model catalog.
-      return null;
-    }
   };
   // True when a turn would send a real router an empty model or the mock
   // placeholder, which the runtime refuses. A chosen model is what every agent
@@ -1485,9 +1457,9 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     if (model) return isPlaceholderModel(model);
     return !everyAgentHasModel;
   };
-  // The Model field is inside the collapsed advanced settings, so open them before focusing it.
+  // The model input stays beside the key in both settings views.
   const focusModelField = () => {
-    root.querySelector(".ns-settings-advanced").open = true;
+    document.querySelector(".ns-settings-advanced").open = true;
     modelEl.focus();
   };
   // Ask for a model. Mention the Model field's suggestions only when an earlier
@@ -1510,7 +1482,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
         : setupMessage;
       setProfileHint(message, "warn");
       root.querySelector(".ns-settings").open = true;
-      (key ? root.querySelector("#ns-apply") : keyEl).focus();
+      (key ? document.querySelector("#ns-apply") : keyEl).focus();
       addBubble(msgs, "bot", `⚠️ ${message}`);
       return false;
     }
@@ -1522,30 +1494,12 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
         : modelSetupMessage();
       setProfileHint(message, "warn");
       root.querySelector(".ns-settings").open = true;
-      if (unapplied) root.querySelector("#ns-apply").focus();
+      if (unapplied) document.querySelector("#ns-apply").focus();
       else focusModelField();
       addBubble(msgs, "bot", `⚠️ ${message}`);
       return false;
     }
-    if (!model) return true;
-    if ((key || model) && byokRouter && isMockRouter(router)) {
-      router = byokRouter;
-      routerEl.value = router;
-      refreshHint();
-    }
-    if (requireActiveKey) return true; // Only check the catalog on explicit setup.
-    const availableModels = await fetchAvailableModels(router, key);
-    if (!availableModels?.length || isPublishedModel(model, availableModels)) return true;
-
-    const shown = availableModels.slice(0, 6);
-    const remainder = availableModels.length - shown.length;
-    setProfileHint(
-      `Model "${model}" is not published by this upstream. Available: ${shown.join(", ")}${remainder > 0 ? `, and ${remainder} more` : ""}.`,
-      "warn",
-    );
-    root.querySelector(".ns-settings").open = true;
-    focusModelField();
-    return false;
+    return true;
   };
   // Put back the site's own settings in place of those a provider's key filled in,
   // leaving any field the visitor has changed.
@@ -1570,7 +1524,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     const key = keyEl.value.trim();
     const provider = providerForApiKey(key);
     if (provider && provider !== formProvider) {
-      applyProviderDefaults(provider, `${provider.name} key detected. Recommended settings are ready.`);
+      applyProviderDefaults(provider, `${provider.name} key detected. Check the available models below.`);
     } else if (!provider && key) {
       // Another provider's settings must not stay with this key, and a real key never goes
       // to the mock. Then show the Provider URL and Model fields and ask for a check.
@@ -1579,7 +1533,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
       // An unknown key must not go to the router this site pays for. An empty box means
       // "use the configured default", which with a key is byok_router.
       if (isPublisherFundedRouter(manifest, routerEl.value.trim())) routerEl.value = "";
-      root.querySelector(".ns-settings-advanced").open = true;
+      document.querySelector(".ns-settings-advanced").open = true;
       setProfileHint(unrecognizedKeyMessage());
     } else if (!key && needsByok) {
       setProfileHint(setupMessage, "warn");
@@ -1637,12 +1591,25 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     refreshProfileOptions(id);
     refreshHint();
   });
-  saveProfileBtn.addEventListener("click", () => {
-    saveCurrentProfile();
-  });
+  saveProfileBtn.addEventListener("click", () => activate());
   deleteProfileBtn.addEventListener("click", () => {
     const id = profileEl.value;
     if (!id) return;
+    if(activeTurnStream)return setProfileHint("Stop the current turn first.")
+    if(profileStore.profiles.find(p=>p.id===id)?.key===engine.byokKey){
+      cancel()
+      approvedKey=approvedBase=""
+      saveTabByokSetup({key:"",model:"",router:""})
+      engine.applyProvider({key:"",model:"",router:byokRouter})
+      keyEl.value=modelEl.value=""
+      balance.hidden=true
+      inUseEl.textContent="Local Mode"
+      root.querySelector(".ns-llmbadge").textContent="Local mode"
+      document.getElementById("assistant-status").textContent="Local mode. Add a key to start AI chat."
+      hint.textContent=""
+      msgs.replaceChildren()
+      showStatus()
+    }
     const oldName = profileStore.profiles.find((p) => p.id === id)?.name || "setup";
     profileStore = deleteByokProfile(id);
     selectedProfile = getSelectedByokProfile(profileStore);
@@ -1659,36 +1626,202 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     if (!connected) root.querySelector(".ns-settings").open = true;
   }
 
-  root.querySelector("#ns-apply").addEventListener("click", async () => {
-    const p = new URLSearchParams(location.search);
-    p.delete("key"); // the key must never appear in the URL
-    const key = keyEl.value.trim();
-    const model = normalizeModelName(modelEl.value);
-    modelEl.value = model;
-    if (!key) {
-      setProfileHint("API key is required. Paste your key above to continue.", "warn");
-      root.querySelector(".ns-settings").open = true;
-      keyEl.focus();
-      return;
+  const settings = root.querySelector(".ns-settings")
+  const advanced = root.querySelector(".ns-settings-advanced")
+  const body = settings.querySelector(".ns-settings-body")
+  const dialog = document.createElement("dialog")
+  dialog.className = "relay-connect"
+  dialog.setAttribute("aria-label","Connect AI Key")
+  const close = document.createElement("button")
+  close.textContent="Done"
+  close.onclick=()=>dialog.close()
+  const heading=document.createElement("h2")
+  heading.textContent="Connect AI Key"
+  dialog.append(close,heading)
+  document.body.append(dialog)
+  const pill=document.getElementById("ai-pill")
+  const balance=document.createElement('button')
+  balance.hidden=true
+  balance.className='relay-switch'
+  pill.after(balance)
+  const hint=document.createElement("small")
+  hint.role="status"
+  const refresh=document.createElement("button")
+  refresh.textContent="Find models"
+  refresh.type="button"
+  const stop=document.createElement("button")
+  stop.textContent="Stop"
+  stop.type="button"
+  stop.hidden=true
+  const tools=document.createElement("div")
+  tools.className="relay-discover"
+  tools.append(refresh,stop,hint)
+  keyEl.parentElement.after(tools,modelEl.parentElement,modelOptionsEl)
+  let controller,delay,manual=false,job,blocked=false,approvedBase="",approvedKey=""
+  const cancel=()=>{
+    clearTimeout(delay)
+    delay=null
+    controller?.abort()
+    controller=null
+    job=null
+    stop.hidden=true
+  }
+  stop.onclick=()=>{cancel();hint.textContent="Discovery stopped."}
+  function showStatus(){
+    const name=providerForApiKey(engine.byokKey)?.name||"Custom"
+    pill.disabled=false
+    pill.textContent=engine.byokKey?'● Live · '+name+' · '+(engine.modelOverride||"Site model"):'○ Local Mode'
+    const overview=document.getElementById('overview-ai')
+    if(overview){
+      overview.disabled=false
+      overview.textContent=pill.textContent
+      overview.onclick=()=>pill.click()
+      overview.title=pill.textContent
     }
-    if (!await validateConfiguredModel(false)) return;
-    const saved = saveCurrentProfile();
-    // Key, router and model stay with this tab in session storage, never in the
-    // query string. Boot reads them after the reload, so a setup that another tab
-    // or port selects later cannot pair this tab's key with a different router.
-    if (!saved) return;
-    saveTabByokSetup(saved);
-    const applied = loadTabByokSetup();
-    if (applied.key !== key || applied.router !== resolveByokRouter(saved.router) || applied.model !== saved.model) {
-      setProfileHint("This browser blocked saving the setup. Allow site storage and try again. Public search is still available.", "warn");
-      return;
+    pill.title=pill.textContent+' · Connect AI Key'
+    pill.dataset.live=String(!!engine.byokKey)
+    document.documentElement.classList.toggle('relay-live',!!engine.byokKey)
+    document.dispatchEvent(new Event("relay-provider"))
+  }
+  showStatus()
+  pill.onclick=()=>{
+    dialog.append(body)
+    dialog.showModal()
+    keyEl.focus()
+    keyEl.select()
+  }
+  dialog.onclose=()=>{cancel();settings.append(body)}
+  function baseFor(key){
+    const base=safeBase(providerRouter(key,routerEl.value.trim()))
+    const host=new URL(base).origin
+    if (manifest.allowed_peers?.includes(host) || host===location.origin || ['https://campusrelay-alpha.vercel.app','https://heetwave16.github.io'].includes(host))
+      throw Error("A website or peer cannot be your model endpoint.")
+    if(base.includes(key))throw Error("Keep keys out of the provider URL.")
+    if(!endpoint(key)&&(approvedBase!==base||approvedKey!==key)){
+      if(!confirm("Send this key to "+base+" for model discovery and chat?"))throw Error("Connection cancelled.")
+      approvedBase=base
+      approvedKey=key
     }
-    const qs = p.toString();
-    // Rewrite the (key-free) query string, then reload so the applied setup takes effect.
-    try { history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash); } catch {}
-    if (saved) setProfileHint(`Saved setup "${saved.name}". Reloading...`);
-    location.reload();
-  });
+    return base
+  }
+  function lookup(fallback=false){
+    cancel()
+    const key=keyEl.value.trim()
+    if(!key)return
+    let base
+    try{base=baseFor(key)}catch(e){hint.textContent=e.message;return}
+    routerEl.value=base
+    const active=controller=new AbortController()
+    stop.hidden=false
+    hint.textContent="Checking available chat models…"
+    const timeout=setTimeout(()=>active.abort(),4500)
+    job=discover(key,base,active.signal).then(list=>{
+      if(active!==controller||key!==keyEl.value.trim())return
+      blocked=false
+      modelOptionsEl.replaceChildren(...list.map(m=>new Option(m.free?"Free / BYOK":"",m.id)))
+      if(fallback){
+        const next=list.find(m=>m.free && m.tools!==false && m.id!==engine.modelOverride)
+        balance.hidden=false
+        balance.textContent=next?"Switch to available free/BYOK model":"Otari balance · choose another model"
+        balance.title=next?.id||"No other free model advertised"
+        balance.onclick=()=>{
+          if(!next){pill.click();return}
+          if(engine.byokKey!==key||keyEl.value.trim()!==key)return
+          modelEl.value=next.id
+          activate()
+        }
+      }else if(list.length&&!manual)modelEl.value=list[0].id
+      hint.textContent=list.length?list.length+" chat models · type to filter or enter a custom ID.":"No chat models listed. Enter a model ID."
+    }).catch(e=>{
+      if(controller!==active)return
+      if(/^HTTP (401|403)$/.test(e.message)){
+        blocked=true
+        hint.textContent=e.message+" · access denied. Check the key and provider permissions."
+        return
+      }
+      hint.textContent=(e.message.startsWith("HTTP ")?e.message:"Catalog unavailable")+" · check the key or enter a custom model."
+    }).finally(()=>{
+      clearTimeout(timeout)
+      if(controller===active){stop.hidden=true;job=null}
+    })
+    return job
+  }
+  refresh.onclick=()=>lookup()
+  modelEl.addEventListener("focus",()=>modelEl.select())
+  modelEl.addEventListener("input",()=>{manual=!!modelEl.value.trim()})
+  for(const el of [routerEl,profileEl,presetEl])el.addEventListener("change",()=>{cancel();blocked=false;modelOptionsEl.replaceChildren()})
+  keyEl.addEventListener("input",()=>{
+    cancel()
+    balance.hidden=true
+    modelOptionsEl.replaceChildren()
+    blocked=false
+    manual=false
+    approvedKey=approvedBase=""
+    const key=keyEl.value.trim()
+    const base=endpoint(key)
+    // A suggestion from a different account might be retired or inaccessible.
+    modelEl.value=''
+    hint.textContent=base?"Checking "+new URL(base).hostname:key?"Set your custom HTTPS base URL, then select Find models.":""
+    if(base){
+      routerEl.value=base
+      presetEl.value=providerForApiKey(key)?.name||""
+      if(key.length>=10)delay=setTimeout(()=>lookup(),180)
+    }else if(key){advanced.open=true;if(API_KEY_PROVIDERS.some(p=>p.router===routerEl.value))routerEl.value="";modelEl.value=""}
+  })
+  trace.addEventListener('event',({detail})=>{
+    if(detail.kind!=='otari_balance')return
+    keyEl.value=engine.byokKey
+    routerEl.value=engine.routerOverride
+    profileEl.value=profileStore.selectedId
+    balance.hidden=false
+    balance.textContent="Otari balance · choose another model"
+    balance.onclick=()=>pill.click()
+    lookup(true)
+  })
+  async function activate(){
+    if(activeTurnStream||actionSubmissionBusy){hint.textContent="Stop the current turn first.";return}
+    if(delay){clearTimeout(delay);delay=null;if(!controller)lookup()}
+    const draftKey=keyEl.value.trim()
+    const checking=controller
+    if(job)await job
+    if(checking!==controller||blocked)return
+    if(!draftKey||draftKey!==keyEl.value.trim()){hint.textContent="Check your key.";return}
+    try{
+      routerEl.value=baseFor(draftKey)
+      modelEl.value=modelId(normalizeModelName(modelEl.value),routerEl.value)
+      if(!modelEl.value||isPlaceholderModel(modelEl.value))throw Error("Enter a chat model or select one from the catalog.")
+      if(activeTurnStream||actionSubmissionBusy)throw Error("Stop the current turn first.")
+      const saved=saveCurrentProfile()
+      if(!saved)return
+      saveTabByokSetup(saved)
+      engine.applyProvider(saved)
+      const applied=loadTabByokSetup()
+      const durable=applied.key===saved.key&&applied.router===saved.router&&applied.model===saved.model
+      const text=durable?"Provider connected.":"Connected in memory. Browser storage unavailable."
+      hint.textContent=text
+      inUseEl.textContent=saved.name+" · "+saved.model
+      inUseEl.title=saved.router
+      inspectorState.model=saved.model
+      inspectorState.mode="BYOK"
+      const badge=root.querySelector(".ns-llmbadge")
+      badge.textContent="Provider selected"
+      badge.title=saved.router
+      badge.className="ns-llmbadge pending"
+      msgs.replaceChildren()
+      addBubble(msgs,"bot",text+" Ask a question to use "+saved.model+".")
+      balance.hidden=true
+      showStatus()
+      settings.open=false
+      if(dialog.open)dialog.close()
+      document.getElementById("assistant-status").textContent=text
+    }catch(e){hint.textContent=e.message}
+  }
+  document.querySelector("#ns-apply").onclick=activate
+  engine.askFromWorkspace=runUserTurn
+  root.querySelector("#ns-stop").onclick=()=>{
+    engine.currentClock?.controller.abort()
+    document.dispatchEvent(new Event("relay-cancel"))
+  }
   root.querySelector("#ns-export").addEventListener("click", () => {
     const blob = new Blob([JSON.stringify(trace.export(), null, 2)], { type: "application/json" });
     const a = document.createElement("a");

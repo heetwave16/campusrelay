@@ -42,23 +42,23 @@ test('private receipts omit records and study writes reject occupied, missing or
  const actions={}
  registerActions({register:d=>actions[d.name]=d.execute})
  const date=shift(day,1)
- const r=actions.parse_and_add_notice({rawText:'CS 301 Secret lecture '+date+' 10:00–11:30 in Room 302',addToPlan:true})
+ const r=await actions.parse_and_add_notice({rawText:'CS 301 Secret lecture '+date+' 10:00–11:30 in Room 302',addToPlan:true})
  assert.equal(r.addedToPlan,true)
  assert.ok(!JSON.stringify(r).includes('Secret'))
  const imp=await actions.import_external_feed({feedType:'slack_json',content:JSON.stringify([{text:'Secret meeting tomorrow at 11 AM'}])})
  assert.equal(imp.importedCount,1)
  assert.deepEqual(imp.imported,[])
- const due=actions.parse_and_add_notice({rawText:'CS 302 exam '+date+' 12:00–13:30 in Room 303',shareWithAI:true})
+ const due=await actions.parse_and_add_notice({rawText:'CS 302 exam '+date+' 12:00–13:30 in Room 303',shareWithAI:true})
  const count=store.entries.length
  for(const opts of [{date,start:'10:30'},{date,start:'11:45',deadlineId:due.entry.id},{date:shift(day,-1),start:'11:00'},{deadlineId:'missing'}])
-  assert.equal(actions.schedule_study_block(opts).ok,false)
+  assert.equal((await actions.schedule_study_block(opts)).ok,false)
  assert.equal(store.entries.length,count)
 })
 
-test('single-time due notice blocks later sessions even after time review normalization',()=>{
+test('single-time due notice blocks later sessions even after time review normalization',async()=>{
  const actions={}
  registerActions({register:d=>actions[d.name]=d.execute})
  const date=shift(day,3)
- const due=actions.parse_and_add_notice({rawText:'CS 402 assignment due '+date+' at 10:00 AM',shareWithAI:true})
- assert.equal(actions.schedule_study_block({date,start:'09:30',deadlineId:due.entry.id}).ok,false)
+ const due=await actions.parse_and_add_notice({rawText:'CS 402 assignment due '+date+' at 10:00 AM',shareWithAI:true})
+ assert.equal((await actions.schedule_study_block({date,start:'09:30',deadlineId:due.entry.id})).ok,false)
 })

@@ -1,3 +1,5 @@
+import {mountSpace,isStudy} from './space.js'
+import {nextMinute,iso} from './core.js'
 import {browserFeed,readExport} from './intake.js'
 import {store,prefs,persist,visible,day,workspaceState,priorMode,undoWorkspaceMode,setWorkspaceMode,loadDemoScenario} from './board.js'
 import {courseList,prepareImport,calendarText,extractNotice,validateEntry,cleanEntry,slots,shift,personalBrief,parseCalendar,parseEml,minutes,clock,safeUrl,findStudySlots} from './core.js'
@@ -15,6 +17,7 @@ const link=(url,label)=>safeUrl(url)?'<a class="line" rel="noopener noreferrer" 
 const get=id=>store.entries.find(e=>e.id===id)
 const activePeerURL=()=>(typeof globalThis!=='undefined'&&globalThis.__campusLinks?.opportunity_board)||peerURL||''
 const pages=['Daily brief','Inbox','My plan','Opportunities','Resources','Ask agents','Sources','Courses']
+let space
 let subject='',page=(()=>{try{const p=Number(sessionStorage.getItem('campusrelay-page'));return Number.isInteger(p)&&p>=0&&p<=7?p:0}catch{return 0}})(),date=day,filter='All',q='',toastTimer,batch=[],draft=null
 const saveTabPage=()=>{try{sessionStorage.setItem('campusrelay-page',String(page))}catch{}}
 let mcpServerTools=[]
@@ -50,7 +53,7 @@ function show(title,html){$('modal-title').textContent=title;$('inside').innerHT
 function change(){store.version++;persist()}
 function row(e,agenda=false){
  const saved=store.plan.includes(e.id),local=e.id.startsWith('local-')
- return '<article class="item '+(agenda?'timeline':'')+'">'+(agenda?'<span class="time">'+(e.start||'All day')+'</span>':'<button class="boxcheck '+(e.done?'checked':'')+'" aria-label="'+esc((e.done?'Reopen ':'Complete ')+e.title)+'" data-do="done" data-id="'+esc(e.id)+'">'+(e.done?'✓':'')+'</button>')+'<div class="grow"><div class="between"><span class="tag '+e.category+'">'+e.category+'</span><span class="when">'+(e.date?relative(e.date)+(e.start?' · '+e.start+(e.end?'–'+e.end:''):''):'')+'</span></div><h3>'+btn('detail',e.title,e.id,'title')+'</h3><small>'+esc(e.source)+(e.room?' · '+esc(e.room):'')+(local?(e.shared?' · AI enabled':' · Private'):'')+'</small><div class="foot">'+(e.date&&!e.done?btn('toggle',saved?'Remove from plan':'Add to plan',e.id,saved?'line':'soft'):'')+link(e.url,'Source')+btn('detail','Details',e.id,'jump')+'</div></div></article>'
+ return '<article data-record="'+esc(e.id)+'" class="item '+(agenda?'timeline':'')+'">'+(agenda?'<span class="time">'+(e.start||'All day')+'</span>':'<button class="boxcheck '+(e.done?'checked':'')+'" aria-label="'+esc((e.done?'Reopen ':'Complete ')+e.title)+'" data-do="done" data-id="'+esc(e.id)+'">'+(e.done?'✓':'')+'</button>')+'<div class="grow"><div class="between"><span class="tag '+e.category+'">'+e.category+'</span><span class="when">'+(e.date?relative(e.date)+(e.start?' · '+e.start+(e.end?'–'+e.end:''):''):'')+'</span></div><h3>'+btn('detail',e.title,e.id,'title')+'</h3><small>'+esc(e.source)+(e.room?' · '+esc(e.room):'')+(local?(e.shared?' · AI enabled':' · Private'):'')+'</small><div class="foot">'+(e.date&&!e.done?btn('toggle',saved?'Remove from plan':'Add to plan',e.id,saved?'line':'soft'):'')+link(e.url,'Source')+btn('detail','Details',e.id,'jump')+'</div></div></article>'
 }
 function compactAgendaRows(list,dateValue){
  if(!list.length)return `<div class="free">${icon(10)}No plans for ${dateValue===day?'today':dateText(dateValue)}</div>`
@@ -88,6 +91,7 @@ function selectDate(next,trigger){
   const {do:action,id}=trigger.dataset
   panelEl.querySelector(`[data-do="${action}"][data-id="${id}"]`)?.focus({preventScroll:true})
  }
+ space?.drawDay(date)
  if(date===previous)return
  const offset=date>previous?18:-18
  if(sameWeek) reveal(strip.querySelector('.active'),0,0,0.85)
@@ -122,7 +126,7 @@ function animateView(){
  }
 }
 function suggestedSlot(b){
- let n=new Date(),from=Math.max(540,Math.ceil((n.getHours()*60+n.getMinutes())/15)*15)
+ let n=new Date(),from=Math.max(540,nextMinute(n))
  return slots(b.timeline,day,45,from)[0]||slots(b.timeline,shift(day,1),45)[0]
 }
 function orbitPrint(){
@@ -144,7 +148,7 @@ function focus(b,pick=suggestedSlot(b)){
    ${orbitPrint()}</section>`
 }
 function inbox(){
- let list=visible().filter(e=>(filter==='All'&&!e.done||filter==='Completed'&&e.done||filter==='Recent'&&e.added&&Date.now()-e.added<259200000||filter===e.category&&!e.done)&&q.toLowerCase().split(/\s+/).every(t=>[e.title,e.source,e.detail,...e.tags].join(' ').toLowerCase().includes(t)))
+ let list=visible().filter(e=>!isStudy(e)&&(filter==='All'&&!e.done||filter==='Completed'&&e.done||filter==='Recent'&&e.added&&Date.now()-e.added<259200000||filter===e.category&&!e.done)&&q.toLowerCase().split(/\s+/).every(t=>[e.title,e.source,e.detail,...e.tags].join(' ').toLowerCase().includes(t)))
  if(!visible().length)return emptyState(1,'Your inbox is ready','Bring in notices from a calendar file, email, GitHub feed, or paste a message.',btn('page','Open sources','6','soft'))
  return rows(list,'No matches. Try another filter or import a notice.')
 }
@@ -299,8 +303,8 @@ function sourceGrid(waiting=false){
  return providers.map(([id,description])=>{
  const state=providerState.find(x=>x.id===id)
  const count=store.entries.filter(e=>e.connector===id).length
- const action=btn('native','Open',id,'solid')+(waiting?'<small>Checking…</small>':state?.configured?btn('sync',syncing===id?'Fetching…':'Fetch',id,'soft'):state?.oauth?'<a class="line" href="/auth/'+id+'">Connect</a>':'')
- return '<article class="source"><div class="between"><span class="badgeIcon">'+icon(id.includes('Calendar')?2:id==='Slack'?16:id==='Classroom'?7:id==='Drive'?4:id==='GitHub'?17:15)+'</span>'+action+'</div><h3>'+esc(state?.label||providerNames[id])+'</h3><small>'+description+'</small><p class="connection '+(state?.configured?'ready':'')+'">'+(count?(store.entries.findLast(e=>e.connector===id).syncMode+' · '+count+' items'):state?.configured?'Configured · local bridge':'File or live API')+'</p>'+(state?.configured&&id==='Slack'?'<input id="slackChannel" autocomplete="off" placeholder="Channel ID" maxlength="32" aria-label="Slack channel ID">':'')+(state?.configured&&state.oauth?btn('disconnect','Disconnect',id,'jump'):'')+'</article>'
+ const action=(waiting?'<small>Checking…</small>':state?.configured?btn('sync',syncing===id?'Fetching…':'Fetch',id,'soft'):state?.oauth?'<a class="line" href="/auth/'+id+'">Connect</a>':'')
+ return '<article class="source"><div class="between"><span class="badgeIcon">'+icon(id.includes('Calendar')?2:id==='Slack'?16:id==='Classroom'?7:id==='Drive'?4:id==='GitHub'?17:15)+'</span>'+btn('native','Open',id,'solid')+'</div><h3>'+esc(state?.label||providerNames[id])+'</h3><small>'+description+'</small><p class="connection '+(state?.configured?'ready':'')+'">'+(count?(store.entries.findLast(e=>e.connector===id).syncMode+' · '+count+' items'):state?.configured?'Configured · local bridge':'File or live API')+'</p>'+(localService()?'<details><summary>Local CLI Loopback Server</summary>'+action+(state?.configured&&id==='Slack'?'<input id="slackChannel" autocomplete="off" placeholder="Channel ID" maxlength="32" aria-label="Slack channel ID">':'')+(state?.configured&&state.oauth?btn('disconnect','Disconnect',id,'jump'):'')+'</details>':'')+'</article>'
  }).join('')
 }
 async function checkSources(){
@@ -338,12 +342,12 @@ function sourcesPage(){
  '</div>'+
  '<div class="columns">'+
   panel('Demo & data export','<p>Load seven synthetic notices dated relative to today, or export your local notices and .ics calendar.</p><div class="foot">'+btn('loadDemo','Load Demo Scenario','','soft')+btn('backup','Download notices')+btn('export','Export calendar')+'</div>')+
-  panel('Connect your accounts','<p role="status" id="syncStatus">Checking optional local bridge…</p><div id="providerGrid" class="providerGrid"></div>',btn('refresh','Refresh'))+
+  panel('Connect your accounts','<p role="status" id="syncStatus">Checking optional local bridge…</p><details><summary>Local CLI Loopback Server</summary><p>Optional OAuth sync runs on your computer. Run npm start in the repository, then open http://127.0.0.1:8787. Use Open below for browser imports.</p></details><div id="providerGrid" class="providerGrid"></div>',btn('refresh','Refresh'))+
  '</div>'
 }
 function render(){
  const navOffset=$('nav').scrollLeft
- const b=brief(),list=visible(),count=list.filter(e=>!e.done).length
+ const b=brief(),list=visible(),count=list.filter(e=>!e.done&&!isStudy(e)).length
  $('nav').innerHTML=[0,1,2,7,3,4,5,6].map(i=>([0,3,5].includes(i)?'<div class="navGroup">'+({0:'Workspace',3:'Discover',5:'Tools'})[i]+'</div>':'')+'<button data-do="page" data-id="'+i+'" '+(page===i?'class="active" aria-current="page"':'')+'>'+icon(i)+pages[i]+(i===1&&count?'<span class="counter">'+count+'</span>':'')+'</button>').join('')
  $('nav').scrollLeft=navOffset
  $('where').textContent=pages[page]
@@ -406,8 +410,9 @@ function render(){
  }
  if(page===5)body+=panel('Quick answers on this device','<p>These checks include private items and run without contacting a model provider.</p><div class="foot">'+['Conflicts','Next deadlines','Free time','Opportunities'].map(x=>btn('answer',x,x,'soft')).join('')+'</div><div id="answer" aria-live="polite"></div>')
  if(page===6)body+=sourcesPage()
- $('assistant').hidden=page!==5
+ $('assistant').hidden=page!==5&&!space?.opened()
  $('screen').innerHTML=body
+ space?.paint(page,date)
  animateView()
  if(page===6)checkSources()
  if(page===7)$('courseAdd').onsubmit=ev=>{ev.preventDefault();let name=new FormData(ev.target).get('course').trim();if(!name)return;subject=name;prefs.courses=[...new Set([...(prefs.courses||[]),name])];change()}
@@ -529,7 +534,7 @@ document.addEventListener('click',async event=>{
  }
  case 'lock':case 'lockExport':{
   const [d,start,,key]=id.split('|'),due=get(key),end=clock(minutes(start)+Number($('duration').value))
-  if(end>'20:00'||(due?.date===d&&due.start&&end>due.start)||visible().some(r=>store.plan.includes(r.id)&&!r.done&&r.date===d&&r.start&&r.end&&r.start<end&&start<r.end)){toast('That duration no longer fits. Choose a shorter block.');break}
+  if(d<iso(new Date())||d===iso(new Date())&&minutes(start)<nextMinute()||end>'20:00'||(due?.date===d&&due.start&&end>due.start)||visible().some(r=>store.plan.includes(r.id)&&!r.done&&r.date===d&&r.start&&r.end&&r.start<end&&start<r.end)){toast('That duration no longer fits. Choose a shorter block.');break}
   const result=store.add({title:('Study · '+(due?.title||'Focus session')).slice(0,180),date:d,start,end,category:'Schedule',source:'Personal planner',detail:'',tags:['Study block']})
   if(!result.ok){toast(result.reason);break}
   store.save(result.entry.id,store.version);modal.close();change()
@@ -561,7 +566,7 @@ document.addEventListener('click',async event=>{
  }
  case 'export':{let list=visible().filter(x=>store.plan.includes(x.id)&&!x.done);if(!list.length)return toast('Add a dated item first');download('CampusRelay.ics',calendarText(list),'text/calendar');break}
  case 'backup':if(!visible().length)return toast('Your inbox is empty. Add or import a notice first.');download('CampusRelay-notices.json',JSON.stringify(store.entries.filter(e=>e.id.startsWith('local-')),null,2),'application/json');break
- case 'search':page=1;filter='All';q='';render();openWorkspace();$('query').focus?.({preventScroll:true});break
+ case 'search':if(space){space.command();break}page=1;filter='All';q='';render();openWorkspace();$('query').focus?.({preventScroll:true});break
  case 'category':edit({category:id});break
  case 'schedule':edit({category:'Schedule',date:id,source:'Personal planner',planned:true});break
  case 'file':$('file').click();break
@@ -638,18 +643,9 @@ document.addEventListener('click',async event=>{
  }
  }
 })
-document.addEventListener('keydown',ev=>{
- if((ev.metaKey||ev.ctrlKey)&&ev.key.toLowerCase()==='k'&&!modal.open&&!ev.target.closest?.('#agent-app,dialog:not(#navDrawer)')){
- if($('navDrawer').open)$('navDrawer').close()
- ev.preventDefault();page=1;filter='All';q='';render();openWorkspace();$('query').focus?.({preventScroll:true})
- }
-})
 document.addEventListener('campuschange',render)
-// The tour and app use the same document scroller. Never remount the workspace on entry.
-function openWorkspace(instant=false){
- const workspace=$('workspace')
- workspace.focus?.({preventScroll:true})
- workspace.scrollIntoView?.({block:'start',behavior:instant||motionPreference?.matches?'instant':'smooth'})
+function openWorkspace(){
+ if(space)space.enter(page)
 }
 function prepareFlight(svg){
  const path=svg.querySelector('.route'),plane=svg.querySelector('.pilot')
@@ -715,15 +711,9 @@ function setupTour(){
   lastAct=-1
   draw()
  }
- if(typeof IntersectionObserver!=='undefined')new IntersectionObserver(([entry])=>{
-  intro.classList.toggle('docked',entry.isIntersecting&&entry.boundingClientRect.top<=88)
- },{rootMargin:'0px 0px -10% 0px'}).observe($('workspace'))
  function draw(){
   frame=0
-  const ws=$('workspace')?.getBoundingClientRect?.()
-  intro.classList.toggle('docked',Boolean(ws&&ws.top<=88))
-  const bar=intro.querySelector('.introBar')
-  if(bar)bar.inert=Boolean(ws&&ws.top<=88)
+  if(!intro.isConnected)return
   const rect=story.getBoundingClientRect(),vh=window.innerHeight
   if(rect.bottom<=0&&lastAct===-1)return
   const y=window.scrollY,hero=clamp(y/Math.max(1,rect.top+y))
@@ -764,7 +754,7 @@ function setupTour(){
    return
   }
   const gather=ramp(-rect.top/vh,-.68,.13), plan=ramp(p,.20,.40), resolve=ramp(p,.48,.61), study=ramp(p,.645,.81)
-  const visibility=[1-ramp(p,.23,.32),ramp(p,.28,.37)*(1-ramp(p,.65,.74)),ramp(p,.70,.80)]
+  const visibility=[1-ramp(p,.22,.30),ramp(p,.30,.38)*(1-ramp(p,.64,.72)),ramp(p,.72,.80)]
   narratives.forEach((text,i)=>{
    if(text.inert!==(visibility[i]<.3))text.inert=visibility[i]<.3
    text.style.opacity=visibility[i]
@@ -808,5 +798,12 @@ if(typeof location!=='undefined'&&location.search){
  history.replaceState(null,'',location.pathname+location.hash)
  }
 }
-render()
-if(page!==0)openWorkspace(true)
+if(document.createElement && window.location){
+ space=mountSpace({
+  navigate(i,d){page=i;if(d)date=d;saveTabPage();render();openWorkspace()},
+  current:()=>page,brief,review,edit,toast,change,esc,
+  filter(text){filter='All';q=text;page=1;render();openWorkspace()},
+  refresh:render
+ })
+ space.route(page)
+}else render()

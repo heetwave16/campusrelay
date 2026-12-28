@@ -56,7 +56,7 @@ function unavailable(date,start,end,except) {
 }
 
 function currentMinutes(now = new Date()) {
-  return Math.max(540, Math.ceil((now.getHours() * 60 + now.getMinutes()) / 15) * 15)
+  return Math.max(540, Math.ceil((now.getHours() * 60 + now.getMinutes()+now.getSeconds()/60) / 15) * 15)
 }
 
 export function registerActions(registry) {
@@ -127,7 +127,10 @@ export function registerActions(registry) {
       },
       additionalProperties: false
     },
-    execute: ({ id, expectedVersion }) => {
+    execute: async ({ id, expectedVersion }) => {
+      const item=shared().find(e=>e.id===id&&!e.done)
+      if(!item?.date||store.version!==expectedVersion)return {ok:false,reason:'Read the current plan and select a dated shared item.'}
+      if(typeof window!=='undefined'&&!await globalThis.__campusUi?.propose?.(item,'save_to_plan'))return {ok:false,reason:'Cancelled'}
       const result = savePlan(id, expectedVersion)
       if (!result.ok) return { ok: false, reason: result.reason }
       const { entry, version, durable, conflicts } = result
@@ -157,8 +160,7 @@ export function registerActions(registry) {
       },
       additionalProperties: false
     },
-    execute: ({ rawText, source = '', shareWithAI = false, addToPlan = false }) => {
-      if(addToPlan && typeof window!=='undefined' && !window.confirm('Save this notice and add its date to your plan?\n'+rawText))return {ok:false,reason:'Cancelled'}
+    execute: async ({ rawText, source = '', shareWithAI = false, addToPlan = false }) => {
       const extracted = extractNotice(rawText, new Date(day + 'T12:00:00'))
       const candidate = prepareImport({
         ...extracted,
@@ -166,6 +168,11 @@ export function registerActions(registry) {
       })
       const err = validateEntry(candidate)
       if (err) return { ok: false, reason: err }
+      if(addToPlan){
+        if(!candidate.date)return {ok:false,reason:'Choose a date before adding this notice to the plan.'}
+        const preview={...candidate,shared:Boolean(shareWithAI)}
+        if(typeof window!=='undefined'&&!await globalThis.__campusUi?.propose?.(preview,'parse_and_add_notice'))return {ok:false,reason:'Cancelled'}
+      }
       const res = store.add(candidate)
       if (!res.ok) return { ok: false, reason: res.reason }
       res.entry.shared = Boolean(shareWithAI)
@@ -221,7 +228,7 @@ export function registerActions(registry) {
       },
       additionalProperties: false
     },
-    execute: ({ expectedVersion, strategy, firstId, secondId, targetId, newDate, newStart, newEnd, shiftMinutes = 60 }) => {
+    execute: async ({ expectedVersion, strategy, firstId, secondId, targetId, newDate, newStart, newEnd, shiftMinutes = 60 }) => {
       if(expectedVersion!==undefined&&expectedVersion!==store.version)return {ok:false,reason:'Plan changed. Refresh first.'}
       const planState = readPlan()
       const pair = (firstId && secondId)
@@ -271,7 +278,9 @@ export function registerActions(registry) {
         entry.end = candidateEnd
       }
 
-      if(typeof window!=='undefined'&&!window.confirm([entry.title,previousSlot.date+' '+previousSlot.start+'–'+previousSlot.end,'→ '+entry.date+' '+(entry.start?entry.start+'–'+entry.end:'Asynchronous')].join('\n')))return {ok:false,reason:'Cancelled'}
+      const revision=store.version
+      if(typeof window!=='undefined' && !await globalThis.__campusUi?.propose?.({...entry,previousSlot}))return {ok:false,reason:'Cancelled'}
+      if(revision!==store.version || (entry.start&&unavailable(entry.date,entry.start,entry.end,entry.id)))return {ok:false,reason:'Slot changed. Review the plan again.'}
       Object.assign(original,entry)
       store.version++
       const durable = persist()
@@ -306,7 +315,7 @@ export function registerActions(registry) {
       },
       additionalProperties: false
     },
-    execute: ({ title = '', courseCode = '', deadlineId = '', date = '', start = '', durationMinutes = 45, expectedVersion } = {}) => {
+    execute: async ({ title = '', courseCode = '', deadlineId = '', date = '', start = '', durationMinutes = 45, expectedVersion } = {}) => {
       if (expectedVersion !== undefined && expectedVersion !== store.version) {
         return { ok: false, reason: 'The plan changed. Read the current plan first.' }
       }
@@ -336,7 +345,9 @@ export function registerActions(registry) {
           (chosen.date===deadlineDate && cutoff && chosen.end>cutoff))
         return {ok:false,reason:'Choose a free future slot before the deadline.'}
       const blockTitle = title.trim() || `Study · ${targetDeadline ? targetDeadline.title : (courseCode ? `${courseCode} focus` : 'Focus session')}`
-      if(typeof window!=='undefined'&&!window.confirm('Lock '+blockTitle+' on '+chosen.date+' '+chosen.start+'–'+chosen.end+' and include in calendar export?'))return {ok:false,reason:'Cancelled'}
+      const revision=store.version
+      if(typeof window!=='undefined' && !await globalThis.__campusUi?.propose?.({...chosen,title:blockTitle}))return {ok:false,reason:'Cancelled'}
+      if(revision!==store.version || unavailable(chosen.date,chosen.start,chosen.end))return {ok:false,reason:'Slot changed. Review the plan again.'}
       const tags = ['Study block']
       if (courseCode) tags.push(courseCode)
       else if (targetDeadline?.courseCode) tags.push(targetDeadline.courseCode)

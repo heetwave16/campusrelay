@@ -39,6 +39,6 @@ test('receipt chain rejects one extra byte and stale writes are inert',async()=>
  registerActions({register:d=>actions[d.name]=d})
  for(const name of ['resolve_schedule_conflict','lock_study_block','clear_or_reset_workspace']){
   assert.ok(actions[name].inputSchema.required.includes('expectedVersion'))
-  assert.equal(actions[name].execute({expectedVersion:store.version+1}).ok,false)
+  assert.equal((await actions[name].execute({expectedVersion:store.version+1})).ok,false)
  }
 })
