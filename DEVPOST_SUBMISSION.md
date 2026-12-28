@@ -6,7 +6,9 @@
 
 A design critique ends at 11:30. A lab checkoff starts at 11. A first-time contributor wants to work on a public issue this week, but their calendar also contains a private advising appointment. Which parts of that schedule does a public directory need to see? None.
 
-CampusRelay brings student notices into a browser workspace. It finds the clash, lets the student choose a new time and proposes a 45-minute study block. With permission, an independent board finds public GitHub issues. CampusRelay matches the results to free time on the student's device.
+CampusRelay turns dated notices into a week of private study sessions. When a lab takes the time reserved for a report, the browser proposes another gap before the deadline. The student sees the old time, the replacement and the reason. The rest of the week stays put. With permission, an independent site finds public issues. The browser matches those issues to free time and helps recover missed sprints.
+
+During the challenge we extended the open browser runtime with student-specific actions, a separate public board, local scheduling and recovery, live tab updates and a reusable release verifier.
 
 ### Technological Implementation
 
@@ -14,7 +16,7 @@ Two HTTPS origins publish separate JSON networks, browser runtimes and action br
 
 ### Design
 
-The first screen starts empty. One click adds seven labeled synthetic notices. The student can inspect the exact overlap, review a suggested block, undo a change in focus and export an iCalendar file. Declining a board request returns the student to the same workspace.
+The first screen starts empty. One click adds seven labeled synthetic notices. The student can approve an entire week, add a clashing lab in another tab, watch the planner repair just that session and export an iCalendar file. Declining a board request returns the student to the same workspace.
 
 ### Potential Impact
 
@@ -27,6 +29,10 @@ The private appointment still matters. It takes time off the table even though i
 ## Mozilla Otari feedback
 
 During integration, a provider URL ending in `/v1` looked valid, but Otari’s hosted US gateway needed `/api/v1`, so we added automatic correction before model discovery. A copyable regional base URL alongside a tool-calling badge in the model picker would make setup easier to verify.
+
+## Recording options
+
+Use the [108-second submission cut](DEMO_SCRIPT.md) to show automatic recovery and cross-site discovery. The full 150-second walkthrough is for a longer product demo.
 
 ## 90-second recording guide
 
@@ -44,6 +50,6 @@ Use a fresh profile and record your own browser and voice. Keep the credentials 
 
 ## Before submitting
 
-- Verify both links after merge. Attach [CampusRelay-Planner.jpg](submission/CampusRelay-Planner.jpg), captured from the running synthetic scenario.
+- Verify both links after merge. Attach [Adaptive-week.jpg](submission/Adaptive-week.jpg), captured from the running synthetic scenario.
 - Upload the human-narrated video publicly to YouTube, under two minutes. Use only material you have permission to show.
 - If claiming Otari usage, test with your own account, include the matching email privately in Devpost and confirm the feedback matches your experience. Never record a key.
