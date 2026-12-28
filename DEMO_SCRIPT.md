@@ -1,29 +1,39 @@
-# CampusRelay demo | When a class moves
+# CampusRelay | 1 minute 45 seconds
 
-**Full walkthrough** runs 2 minutes 30 seconds. **Devpost cut** runs 1 minute 48 seconds. Record your browser and explain the product in your own voice. Publish the short cut on public YouTube. Keep keys, account screens and personal details out of frame. Use no background music or third-party artwork.
+Record this branch in a fresh browser profile. Open Daily brief. Use your own English narration. Hide credentials, notifications and unrelated tabs. Check the board before recording. The time labels below are recording cues.
 
-## Rehearse once
+### 0–12 seconds · One student action
 
-Open [Daily brief](https://campusrelay-alpha.vercel.app/#workspace/brief) twice in the same fresh browser profile. Arrange the tabs side by side or switch between them. Keep Local Mode on. Use synthetic examples. Check the board connection before recording. The public issue titles and number of results can vary.
+Paste **Physics project due tomorrow at 4 pm, 3 hours**.
 
-The first saved study block determines the text you paste later. For a block today at 14:15, use “CS 401 lab today 14:15–15:00”. If the block is tomorrow, replace “today” with “tomorrow”. Copy the actual range shown on screen. Avoid a block just about to start. If necessary, set a later window in Edit hours before recording.
+“I used to copy a deadline into my calendar and still have to work out when to do the work. Watch what happens when I paste this one notice.”
 
-## Full narration
+### 12–32 seconds · Show the draft
 
-| Time | Screen and clicks | Say in your own voice | Judging criterion |
-| --- | --- | --- | --- |
-| 0:00–0:14 | Show an empty Daily brief. Click Load Demo Scenario. | “I’m Heet. A lab changes time and suddenly the study plan I made this morning is wrong. These seven synthetic notices show what that looks like in CampusRelay.” | Quality of the Idea |
-| 0:14–0:31 | Point at the proposed lab report and math sessions. Click Approve 2 blocks. | “I haven’t dragged anything onto a calendar. My browser read the deadlines, checked private commitments and spaced out two study sessions. I can change my study hours, or approve the week in one click.” | Design |
-| 0:31–0:52 | In the second tab paste the prepared lab change into Quick capture. Point to the warning. Click Review, check Include in my plan, then Save notice. Return to the first tab. | “Now the department announces a lab during my first study block. The new notice stays private. Watch the other window. I’m saving the lab in this one and leaving the planner untouched.” | Technological Implementation |
-| 0:52–1:09 | Show the crossed-out time, replacement, reason and unchanged exam. Approve 1 block. | “The old time is crossed out. CampusRelay explains the clash and offers another gap before the deadline. The exam session hasn’t moved. I approve just that change. My real class stays put.” | Design |
-| 1:09–1:24 | Click Can’t make it on the revised block. Show the alternative. Choose Keep original time. | “If I know I’ll miss this slot, I can ask for the next one. If it ends unfinished, the open planner also checks automatically. Nothing gets written behind my back.” | Design |
-| 1:24–1:40 | Click Export calendar. Show the download and open My plan. | “The revision keeps the same calendar event ID. I get a portable file. This is a local plan, so there’s no login and no outside service writing to my calendar.” | Technological Implementation |
-| 1:40–2:00 | Opportunities, Scout Live GitHub Issues for My Free Gaps, Decline. Repeat and Allow once. Show available matches. | “I’d also like to contribute to open source. This opportunity board runs on a different website. I can say no. When I agree, the board gets public search filters. The time matching happens here on my device.” | Quality of the Idea |
-| 2:00–2:15 | Stage 45m Sprint. Show the preview and decline. In Ask agents open Developer and locate search_board. | “Here’s a live issue that fits. I can stage it without signing up for anything. This receipt shows which action ran, and the board never needed my timetable.” | Technological Implementation |
-| 2:15–2:30 | Show the public preflight CLI and return to the plan. | “A campus club could run its own opportunity board. We published the same checks we use for manifests, peer permissions and accidental credentials, so another builder can test theirs too.” | Potential Impact |
+Point to the estimate, change 180 to 135, then restore 180. Select Remember if useful.
 
-## Public submission edit
+“Three hours becomes four sessions. When I edit the estimate, the whole draft changes. I can remember my own estimate for future projects. The local planner checks available times on this device.”
 
-Keep the first 69 seconds. Cut the alternate-slot and export sections. Use 18 seconds for decline and approval, 12 for the issue and receipt, and 9 for the close. The last line can be “Other clubs can publish their own boards and reuse our open-source checker. The student’s calendar stays on their device.”
+Optional substitution, only after successful inference. Start with the same notice, choose **Estimate with my model**, confirm the text and show the two real tool names and returned steps. Say “I allowed my model to read this notice. It identified the work and outlined the steps. My calendar stayed here.” Cut waiting time if needed. Never record a fixture or describe a fallback as AI.
 
-If the board returns no live issues, identify that result and retry later. Never present a test fixture as a live match. Avoid recording account setup. The local scheduler and the direct peer action work without an AI key. Describe model chat only if you test it separately.
+### 32–60 seconds · Force a real clash
+
+Click **Approve & save privately**. Copy the first block’s actual date and start and end times into **Private lab YYYY-MM-DD HH:MM–HH:MM**. Paste the resulting line. Point to the crossed-out time and replacement.
+
+“My lab moved. CampusRelay spotted the clash and found another time before the deadline. I can see what moved and why. Nothing changes until I approve.”
+
+Approve. Point out **Undo last save**.
+
+### 60–90 seconds · Cross the boundary
+
+Click **Find a good first issue**. Pause on the permission dialog. Choose **Allow once**. Select a real result and **Stage 45m Sprint**.
+
+“Here’s a gap I hadn’t noticed. A separate site searches public GitHub issues. See exactly what leaves my browser. The timetable stays here. I’m reserving time to start, with no promise I’ll finish the issue in 45 minutes.”
+
+If GitHub is unavailable, show the error and decline a retry. Say “The board is unavailable. My private plan still works.” Re-record when live results return.
+
+### 90–105 seconds · End on control
+
+Approve the sprint, show the saved link, then click **Undo last save**.
+
+“I can take that back in one tap. My project stays planned. Nothing was posted to GitHub. Recovery runs while the workspace is open.”

@@ -484,12 +484,14 @@ document.addEventListener('click',async event=>{
   break
  case 'jumpStudy':
   event.preventDefault()
+  if(document.querySelector('.brief-more'))document.querySelector('.brief-more').open=true
   $('study')?.scrollIntoView({block:'center'})
   break
  case 'jumpToday':{
   event.preventDefault()
   const today=$('pulse').querySelector('[data-do="today"]')
   if(today&&date!==day)selectDate(day,today)
+  if(document.querySelector('.brief-more'))document.querySelector('.brief-more').open=true
   $('pulse').scrollTop=0
   $('pulse').scrollIntoView?.({block:'start'})
   break

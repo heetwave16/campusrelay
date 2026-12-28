@@ -157,3 +157,5 @@ try{
 await import('./providers.browser.mjs')
 
 await import('./adaptive.browser.mjs')
+await import('./notice.browser.mjs')
+await import('./judgment.browser.mjs')

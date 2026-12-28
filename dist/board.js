@@ -25,7 +25,8 @@ revision=Number(saved?.revision)||0
 const strings=a=>Array.isArray(a)?a.filter(x=>typeof x==='string'&&x.length<=100):[]
 function readPrefs(input){
  const [studyStart,studyEnd]=studyWindow(input||{})
- return {interests:strings(input?.interests),courses:strings(input?.courses),studyStart,studyEnd}
+ const estimates=Object.fromEntries(Object.entries(input?.estimates||{}).filter(([k,v])=>/^[a-z]{1,24}$/.test(k)&&Number.isInteger(v)&&v>0&&v<=1800).slice(0,20))
+ return {estimates,interests:strings(input?.interests),courses:strings(input?.courses),studyStart,studyEnd}
 }
 export const prefs=readPrefs(saved?.prefs)
 export const workspaceState={mode:'default',reason:''}

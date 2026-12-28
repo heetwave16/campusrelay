@@ -99,3 +99,37 @@ html:not(.relay-live) .triage{display:none}
  #adaptive-week .week-row .foot{margin:3px 0}
 }
 #adaptive-week .keep-original{margin-top:10px}
+
+/* Notice review */
+.brief-more > summary{cursor:pointer;padding:16px 0;color:var(--press);font-weight:600}
+.brief-more[open] > summary{margin-bottom:12px}
+#quick-preview:empty{display:none}
+#quick-preview small,.notice-item strong{display:block;margin:7px 0;line-height:1.5}
+#quick-preview .notice-item{border-bottom:var(--rule);padding-bottom:14px}
+.notice-fields{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.notice-fields label{display:grid;gap:6px;font-size:13px;max-width:100%}
+.notice-fields input{font:inherit;font-size:16px;min-height:44px;max-width:100%;min-width:0;padding:8px;border:var(--rule);border-radius:8px;background:var(--surface);color:var(--ink)}
+.notice-fields input[type=number]{width:9em}
+.learn{display:flex;align-items:center;gap:8px;font-size:14px;margin-top:10px;min-height:36px}
+.learn input{width:18px;height:18px;flex:none}
+#quick-preview .proposal-row{padding:10px 12px;margin-top:6px;background:#eef4eb;border-radius:8px;color:#224f43;line-height:1.5}
+.proposal-row s{color:#91412d}
+.relay-drop [data-do=loadDemo]{margin-top:12px}
+#adaptive-week>.foot:not(:empty){display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+@media(max-width:480px){
+ .notice-fields label,.notice-fields input[type=number]{width:100%}
+ .relay-drop button,.relay-drop .line{min-height:44px}
+ .proposal-row b{display:block}
+}
+.relay-drop:has(textarea:not(:placeholder-shown)) #notice-ai + .foot{display:none}
+.relay-drop:has(#notice-result) [data-do=loadDemo]{display:none}
+@media(max-width:480px){
+ .masthead:has(+ .relay-drop textarea:not(:placeholder-shown)){display:none}
+ .relay-drop .notice-fields{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:8px}
+ .notice-fields label,.notice-fields input{min-width:0;width:100%}
+ .notice-fields label:last-child{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between}
+ .notice-fields label:last-child input{width:48%}
+ #quick-preview .proposal-row{font-size:14px;line-height:1.35}
+ .proposal-row b{display:inline}
+ .relay-drop .learn{font-size:13px}
+}
