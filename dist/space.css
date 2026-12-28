@@ -17,7 +17,9 @@
 .relay-drop:focus-within,.relay-drop.over{border-color:#bd573d;box-shadow:0 0 0 4px #eb451710}
 .relay-drop .foot,.relay-command .foot,.ghost-card .foot,.relay-scout .foot,.day-map .foot{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 0}
 .relay-drop .line{cursor:pointer}
-.sr-file{position:absolute;width:1px;height:1px;clip-path:inset(50%)}
+.relay-drop label.line{position:relative}
+.relay-drop label.line:focus-within{outline:2px solid var(--press);outline-offset:3px}
+.relay-drop .sr-file{position:absolute;left:0;top:0;width:1px;min-width:0;height:1px;padding:0;border:0;clip-path:inset(50%)}
 .relay-drop label:focus-within{outline:2px solid var(--press)}
 .puck{font-size:12px;color:#454639;border-radius:25px;padding:6px 12px;background:#f3f2ec;border:1px solid #e9e6de}
 .puck:hover{background:#e7e2d0}
