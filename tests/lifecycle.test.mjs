@@ -30,3 +30,26 @@ test('network routing matches the configured peer and peer action policies are c
  assert.deepEqual(peer.allowed_peers,[])
  assert.equal(peer.peer_policy.mode,'closed')
 })
+test('live storage refresh preserves private links, clock preferences and stale version checks',async()=>{
+ const data=new Map(),handlers={}
+ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)}})
+ globalThis.window={addEventListener:(name,f)=>handlers[name]=f,setInterval(){}}
+ globalThis.document={querySelector(){return null},addEventListener(){},dispatchEvent(){}}
+ try{
+  const a=await import('../dist/board.js?writer')
+  const b=await import('../dist/board.js?reader')
+  const task=a.store.add({title:'Exam',category:'Academic',source:'Classroom',detail:'',date:'2031-02-20'}).entry
+  const study=a.store.add({title:'Study',category:'Schedule',source:'Personal planner',tags:['Study block'],date:'2031-02-19',start:'13:00',end:'13:45',detail:''}).entry
+  study.studyFor=task.id
+  a.store.save(study.id,a.store.version)
+  a.prefs.studyStart='12:30'
+  assert.ok(a.persist())
+  const old=b.store.version
+  handlers.storage({key:'campusrelay-v3'})
+  assert.equal(b.prefs.studyStart,'12:30')
+  assert.equal(b.store.entries[1].studyFor,task.id)
+  assert.equal(b.store.save(task.id,old).ok,false)
+  assert.equal(b.shared().length,0)
+  assert.ok(b.persist())
+ }finally{delete globalThis.window;delete globalThis.document}
+})

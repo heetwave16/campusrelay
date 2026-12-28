@@ -2,6 +2,34 @@
 
 [Student workspace](https://campusrelay-alpha.vercel.app/) · [Opportunity Board](https://heetwave16.github.io/campusrelay/)
 
+A lab can change after you plan your week. CampusRelay finds the next 45 minutes before the deadline, explains why the old time no longer fits and lets you approve the revision. The same browser can ask an independent site for public open-source issues without sending your timetable.
+
+[Try Daily brief](https://campusrelay-alpha.vercel.app/#workspace/brief) · [Feature audit](PRODUCT_AUDIT.md) · [2:30 walkthrough and 1:48 Devpost cut](DEMO_SCRIPT.md) · [Submission text](DEVPOST_SUBMISSION.md)
+
+![The planner keeps one study session and offers a new time for the other](submission/Adaptive-week.jpg)
+
+## Try it without an account or key
+
+1. Open Daily brief. Select **Add a deadline** and paste “CS 401 assignment due tomorrow at 4 PM”. Review the date and save the notice. For more examples, start in an empty profile and choose **Load Demo Scenario**.
+2. Check the proposed week. **Edit hours** changes the planning window. Approve the suggested blocks in one action. The browser saves private sessions.
+3. Pick **Can’t make it** for a replacement. To see automatic recovery, open the same link in a second tab. Save a lab that overlaps your first block using the exact date and times shown. Include it in the plan. The first tab proposes a new time without reloading.
+4. Inspect the reason. Approve the change or leave the saved schedule untouched. **Export calendar** downloads an ICS file with the same event ID for a rescheduled session.
+5. Open **Opportunities** and choose **Scout**. Decline once and try again. Allow the request, stage an issue and check the exact proposed time. Approving saves the link privately. No application, public post or calendar-service write occurs.
+
+## How the plan adapts
+
+The [local planner](dist/adaptive.js) scans today and six more days. It considers one 45-minute session per dated academic item, orders by deadline and favors less crowded study days. The default window is 09:00–20:00 in the device time zone. A date without a due time uses the end of that window as a planning limit.
+
+Saved timed commitments, including private ones, reserve their intervals. The planner keeps unaffected sessions in place. It tries the earliest safe replacement after a clash, changed deadline, hours change or elapsed unfinished block. A saved board sprint has a seven-day recovery window and retains its public URL. No gap means an explicit warning. Fixed classes and manually placed events stay where you put them.
+
+Changes trigger a new calculation. The open week view also checks the clock every 15 seconds and on return to the tab. A closed browser does no background work. The draft is automatic. Saving requires approval and a second availability check. A completed session does not reappear. Planner updates stay local and are separate from signed-in account imports.
+
+## Where agents help
+
+The adaptive planner uses deterministic time arithmetic. Optional model chat uses the browser coordinator and four specialists for interpretation and delegation. The timetable agent’s read_plan action computes a separate draft exclusively from shared inputs. It cannot reveal a private conflict through a proposed time or reason. The on-device draft is authoritative for feasibility.
+
+The Opportunity Board is a second browser network on another HTTPS origin. The keyless path invokes its search_board action after one-time approval. Public filters cross the boundary. Private time matching happens back on the workspace origin. Developer tools expose the consent decision and a session hash chain.
+
 Start with **Open workspace → Load Demo Scenario**. Seven synthetic records include a 30-minute overlap and a private appointment. Press **⌘K / Ctrl+K** to search notices or try “Find a 45m Python sprint tomorrow”. **⌘J / Ctrl+J** toggles Co-Pilot. Review the exact time and sharing label on the dashed card. Decline leaves the plan unchanged. Start or pause a timer on a study block. Timers run in the open tab.
 
 **Quick capture** in Daily brief and Inbox extracts pasted notices, ICS calendars, EML and Slack JSON locally. Check the date, tags and clashes before saving. Deep triage sends the selected text to your model only after confirmation. **Opportunities → Scout** asks before querying a separate GitHub Pages site. It gets a public language and issue label. The browser pairs results with free time locally.
@@ -16,9 +44,9 @@ Google AI Studio uses the native catalog and the OpenAI-compatible chat endpoint
 
 Open **Start CampusRelay.command** on macOS with Node 22 or newer. The independent board is included under docs/. No package install is needed for the app. The launcher verifies both manifests before opening the workspace. Stop with Control-C in the launcher window. Alternatively run `node server.mjs` from campusrelay and open http://127.0.0.1:8787. The independent opportunity board runs on http://127.0.0.1:8788.
 
-The standalone HTML edition supports local planning and imports only. It uses its own browser storage. Use the server edition for connected accounts, agent tools and the opportunity board. Stick to one browser profile and one tab. Personal data is kept in unencrypted browser storage. Export before changing profiles or clearing site data. Source JSON exports include private content. The workspace starts empty and can migrate personal records from v2 on the same origin.
+The standalone HTML edition supports local planning and imports only. It uses its own browser storage. Use the server edition for connected accounts, agent tools and the opportunity board. Tabs on the same origin and profile receive saved updates. Avoid simultaneous edits to a record. Personal data is kept in unencrypted browser storage. Export before changing profiles or clearing site data. Source JSON exports include private content. The workspace starts empty and can migrate personal records from v2 on the same origin.
 
-## Account setup
+## Optional local account setup
 
 Use a private machine. In campusrelay, copy .env.example to .env and enter only the settings you need. Never put secrets in chat, dist, a notice or a recording. Run `node --env-file=.env server.mjs` or reopen the launcher. An environment token is usable by anyone with access to this machine and its loopback server. Leave these unset on shared machines. Use read-only access and remove the token when done.
 

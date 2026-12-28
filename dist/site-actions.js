@@ -1,3 +1,4 @@
+import {planWeek} from './adaptive.js'
 import {
   store, prefs, day, persist, visible, savePlan, shared, readPlan,
   setWorkspaceMode, workspaceState
@@ -22,14 +23,14 @@ function activePeerOrigin() {
 
 // Explicit projection prevents account IDs, connector metadata and token-bearing links
 // from being forwarded accidentally through future store fields.
-function forModel({ id, title, category, date, start, end, detail, tags, source, url, room, courseCode, saved, done }) {
+function forModel({ id, title, category, date, start, end, dueTime, detail, tags, source, url, room, courseCode, saved, done }) {
   let link = ''
   try {
     const u = new URL(url)
     if (['https:', 'http:'].includes(u.protocol) && !u.username && !u.password && !u.search && !u.hash && u.href.length <= 500) link = u.href
   } catch {}
   return {
-    id, title, category, date, start, end,
+    id, title, category, date, start, end, ...(dueTime?{dueTime}:{}),
     detail: String(detail || '').slice(0, 500),
     tags, source, url: link,
     ...(room ? { room } : {}),
@@ -94,11 +95,17 @@ export function registerActions(registry) {
   actions.register({
     name: 'read_plan',
     effect: 'read',
-    description: 'Read the current shared plan, version, time conflicts, and open study slots. Always read before saving or resolving an item.',
+    description: 'Read the current shared plan, version, conflicts, open slots and a seven-day draft using only shared records. Always read before saving or resolving an item.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     execute: () => {
       const { version, plan, conflicts, freeSlots, day: today, scope, workspaceMode } = readPlan()
       const records = bounded(plan)
+      // Recompute from shared records only. A reason or time change in the private draft
+      // could reveal an appointment even if its title were redacted.
+      const studyDraft=planWeek({entries:shared(),plan:store.plan}).slice(0,8).map(r=>({
+        deadlineId:r.taskId, title:r.title, due:r.due, dueTime:r.exact?r.cutoff:undefined,
+        date:r.date,start:r.start,end:r.end,reason:r.reason
+      }))
       return {
         ok: true,
         version,
@@ -106,6 +113,8 @@ export function registerActions(registry) {
         scope,
         workspaceMode,
         plan: records,
+        studyDraft,
+        draftScope:'Shared notices only, using 09:00 to 20:00. Check the private plan on screen before approval. No changes saved.',
         conflicts: conflicts.slice(0, 20),
         freeSlots: freeSlots.slice(0, 8),
         icsEventCount: shared().filter(x => store.plan.includes(x.id) && !x.done && x.date).length,
@@ -328,7 +337,7 @@ export function registerActions(registry) {
 
       if ((deadlineId && !targetDeadline?.date) || Boolean(date)!==Boolean(start)) return {ok:false,reason:'Check the deadline and supply date and start together.'}
       const deadlineDate = targetDeadline?.date || shift(day, 7)
-      const cutoff=targetDeadline?.start || targetDeadline?.detail?.match(/^Check time before planning · (\d{2}:\d{2})/)?.[1]
+      const cutoff=targetDeadline?.start || targetDeadline?.dueTime || targetDeadline?.detail?.match(/^Check time before planning · (\d{2}:\d{2})/)?.[1]
       let chosen = null
       if (date && start) {
         if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(start)) return { ok: false, reason: 'Enter a valid HH:MM start time.' }

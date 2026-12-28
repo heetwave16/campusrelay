@@ -84,7 +84,7 @@ let network={
   agent(
    'schedule_agent',
    'Analyze scheduled items, detect overlaps, resolve conflicts and book study blocks into open gaps.',
-   requirements+' Call website_read_plan to detect overlaps and open gaps, and website_search_campus category Schedule for timetable records. When asked to resolve a conflict, call website_detect_and_resolve_conflicts (reschedule_next_free, mark_async, or shift_time). When asked to book focus time, call website_schedule_study_block.',
+   requirements+' For week planning use studyDraft from website_read_plan. Describe the shared-only draft as provisional. The private plan on screen also checks private events and personal hours. Never claim a booking without an approved receipt. Call website_read_plan to detect overlaps and open gaps, and website_search_campus category Schedule for timetable records. When asked to resolve a conflict, call website_detect_and_resolve_conflicts (reschedule_next_free, mark_async, or shift_time). When asked to book focus time, call website_schedule_study_block.',
    ['website_read_plan','website_search_campus','website_detect_and_resolve_conflicts','website_schedule_study_block']
   ),
   agent(

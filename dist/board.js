@@ -1,21 +1,33 @@
+import {studyWindow,isIssueSprint} from './adaptive.js'
 import {extractNotice,CampusStore,iso,shift,personalBrief,validateEntry,cleanEntry,findStudySlots,discoverCourseCodes} from './core.js'
 const key='campusrelay-v3'
-let saved,revision=0,stale=false
+let saved,revision=0,stale=false,unsaved=false
 try{saved=JSON.parse(localStorage.getItem(key)||localStorage.getItem('campusrelay-v2')||'null')}catch{}
 export let day=iso(new Date())
 export function restore(data){
- const entries=[],seen=new Set()
+ const entries=[],seen=new Set(),links=new Map()
  for(const item of Array.isArray(data?.entries)?data.entries:[]){
-  if(!/^local-[a-z0-9-]{1,80}$/i.test(item?.id)||item.sample||seen.has(item.id)||validateEntry(item))continue
+  if(!item||!/^local-[a-z0-9-]{1,80}$/i.test(item?.id)||item.sample||seen.has(item.id)||validateEntry(item))continue
   seen.add(item.id)
+  if(item.studyFor)links.set(item.id,item.studyFor)
   entries.push({...cleanEntry(item,item.id),done:item.done===true,shared:item.shared===true,added:Number(item.added)||0})
+  if(isIssueSprint(item))entries.at(-1).sprintUntil=item.sprintUntil
+ }
+ for(const entry of entries){
+  const link=links.get(entry.id)
+  if(link&&!entry.shared&&entry.source==='Personal planner'&&entry.tags.includes('Study block')&&entry.start&&entry.end&&
+    entries.some(task=>task.id===link&&task.category==='Academic'))entry.studyFor=link
  }
  return new CampusStore(entries,Array.isArray(data?.plan)?data.plan:[])
 }
 export const store=restore(saved)
 revision=Number(saved?.revision)||0
 const strings=a=>Array.isArray(a)?a.filter(x=>typeof x==='string'&&x.length<=100):[]
-export const prefs={interests:strings(saved?.prefs?.interests),courses:strings(saved?.prefs?.courses)}
+function readPrefs(input){
+ const [studyStart,studyEnd]=studyWindow(input||{})
+ return {interests:strings(input?.interests),courses:strings(input?.courses),studyStart,studyEnd}
+}
+export const prefs=readPrefs(saved?.prefs)
 export const workspaceState={mode:'default',reason:''}
 export let priorMode=null
 export function undoWorkspaceMode(){
@@ -43,6 +55,7 @@ export function persist(){
  localStorage.setItem(key,JSON.stringify({entries:store.entries,plan:store.plan,prefs,revision:revision+1}))
  revision++
  }catch{ok=false}
+ unsaved=!ok
  if(typeof document!=='undefined'){
  document.dispatchEvent(new Event('campuschange'))
  const el=document.querySelector('#storage')
@@ -54,8 +67,33 @@ export function persist(){
  return ok
 }
 if(typeof window!=='undefined'&&window.addEventListener){
- window.addEventListener('focus',()=>{const now=iso(new Date());if(now!==day){day=now;document.dispatchEvent(new Event('campuschange'))}})
- window.addEventListener('storage',e=>{if(e.key===key){const el=document.querySelector('#storage');if(el){el.hidden=false;el.textContent='Another tab changed your workspace. Reload before editing.'}}})
+ const checkDay=()=>{
+  const now=iso(new Date())
+  if(now!==day){day=now;document.dispatchEvent(new Event('campuschange'))}
+ }
+ window.addEventListener('focus',checkDay)
+ document.addEventListener('visibilitychange',checkDay)
+ window.setInterval(checkDay,30000)
+ window.addEventListener('storage',e=>{
+  if(e.key!==key&&e.key!==null)return
+  const el=document.querySelector('#storage')
+  try{
+   const data=JSON.parse(localStorage.getItem(key)||'null')
+   if(data?.revision===revision)return
+   if(unsaved||data&&(!Number.isSafeInteger(data.revision)||!Array.isArray(data.entries)))throw Error()
+   const next=restore(data)
+   store.entries=next.entries
+   store.plan=next.plan
+   store.version++
+   revision=data?.revision||0
+   Object.assign(prefs,readPrefs(data?.prefs))
+   if(el)el.hidden=true
+   document.dispatchEvent(new Event('campusremote'))
+   document.dispatchEvent(new Event('campuschange'))
+  }catch{
+   if(el){el.hidden=false;el.textContent='Another tab changed your workspace. Export unsaved edits before reloading.'}
+  }
+ })
 }
 export function visible(){return store.entries}
 export function shared(){return visible().filter(e=>e.shared===true)}

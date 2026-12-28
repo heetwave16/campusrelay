@@ -137,6 +137,16 @@ try{
  await click('[data-relay^="stage:"]')
  assert.match(await page.innerText('#screen .ghost-card'),/Improve docs/)
  await click('#screen [data-relay=no]')
+ await nav(3)
+ await click('[data-relay^="stage:"]')
+ await click('#screen [data-relay=yes]')
+ assert.equal(await page.locator('.week-row a').first().getAttribute('href'),issue.html_url)
+ await page.reload()
+ await page.locator('.week-row a').first().waitFor()
+ const sprintRow=page.locator('.week-row').filter({hasText:'Improve docs'})
+ await sprintRow.locator('[data-relay^="later:"]').click()
+ await sprintRow.locator('s').waitFor()
+ assert.equal(await sprintRow.locator('a').getAttribute('href'),issue.html_url)
  await page.goto('http://127.0.0.1:8787/#overview')
  await page.waitForSelector('#overview-ai')
  assert.equal(await page.locator('#workspace').isVisible(),false)
@@ -145,3 +155,5 @@ try{
 }finally{await browser.close()}
 
 await import('./providers.browser.mjs')
+
+await import('./adaptive.browser.mjs')

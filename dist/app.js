@@ -1,3 +1,4 @@
+import {cutoffFor} from './adaptive.js'
 import {mountSpace,isStudy} from './space.js'
 import {nextMinute,iso} from './core.js'
 import {browserFeed,readExport} from './intake.js'
@@ -53,7 +54,7 @@ function show(title,html){$('modal-title').textContent=title;$('inside').innerHT
 function change(){store.version++;persist()}
 function row(e,agenda=false){
  const saved=store.plan.includes(e.id),local=e.id.startsWith('local-')
- return '<article data-record="'+esc(e.id)+'" class="item '+(agenda?'timeline':'')+'">'+(agenda?'<span class="time">'+(e.start||'All day')+'</span>':'<button class="boxcheck '+(e.done?'checked':'')+'" aria-label="'+esc((e.done?'Reopen ':'Complete ')+e.title)+'" data-do="done" data-id="'+esc(e.id)+'">'+(e.done?'✓':'')+'</button>')+'<div class="grow"><div class="between"><span class="tag '+e.category+'">'+e.category+'</span><span class="when">'+(e.date?relative(e.date)+(e.start?' · '+e.start+(e.end?'–'+e.end:''):''):'')+'</span></div><h3>'+btn('detail',e.title,e.id,'title')+'</h3><small>'+esc(e.source)+(e.room?' · '+esc(e.room):'')+(local?(e.shared?' · AI enabled':' · Private'):'')+'</small><div class="foot">'+(e.date&&!e.done?btn('toggle',saved?'Remove from plan':'Add to plan',e.id,saved?'line':'soft'):'')+link(e.url,'Source')+btn('detail','Details',e.id,'jump')+'</div></div></article>'
+ return '<article data-record="'+esc(e.id)+'" class="item '+(agenda?'timeline':'')+'">'+(agenda?'<span class="time">'+(e.start||'All day')+'</span>':'<button class="boxcheck '+(e.done?'checked':'')+'" aria-label="'+esc((e.done?'Reopen ':'Complete ')+e.title)+'" data-do="done" data-id="'+esc(e.id)+'">'+(e.done?'✓':'')+'</button>')+'<div class="grow"><div class="between"><span class="tag '+e.category+'">'+e.category+'</span><span class="when">'+(e.date?relative(e.date)+(e.start?' · '+e.start+(e.end?'–'+e.end:''):e.dueTime?' · '+e.dueTime:''):'')+'</span></div><h3>'+btn('detail',e.title,e.id,'title')+'</h3><small>'+esc(e.source)+(e.room?' · '+esc(e.room):'')+(local?(e.shared?' · AI enabled':' · Private'):'')+'</small><div class="foot">'+(e.date&&!e.done?btn('toggle',saved?'Remove from plan':'Add to plan',e.id,saved?'line':'soft'):'')+link(e.url,'Source')+btn('detail','Details',e.id,'jump')+'</div></div></article>'
 }
 function compactAgendaRows(list,dateValue){
  if(!list.length)return `<div class="free">${icon(10)}No plans for ${dateValue===day?'today':dateText(dateValue)}</div>`
@@ -137,7 +138,7 @@ function orbitPrint(){
 }
 function focus(b,pick=suggestedSlot(b)){
  if(!pick)return ''
- let task=b.ranked.find(e=>e.category==='Academic'&&e.date>=pick.date&&(!e.start||e.date!==pick.date||e.start>=pick.end))
+ let task=b.ranked.find(e=>e.category==='Academic'&&e.date>=pick.date&&(e.date!==pick.date||cutoffFor(e)>=pick.end)&&!store.entries.some(r=>r.studyFor===e.id&&store.plan.includes(r.id)))
  const highlight=workspaceState.mode==='exam_crunch'?' spotlightFocus':''
  return `<section class="panel focus${highlight}">
    <div class="studyLabel">${icon(12)} Suggested study block</div>
@@ -223,7 +224,7 @@ function startPanel(title,b,pick,empty){
    <div class="summary">
      <a href="#pulse" data-do="jumpToday">${icon(2)}${status}</a>
      ${overlapNote}
-     ${pick?`<a href="#study">${icon(12)}Study block ${pick.date===day?'':'tomorrow '}${pick.start}–${pick.end}</a>`:''}
+     ${pick?`<a href="#study" data-do="jumpStudy">${icon(12)}Study block ${pick.date===day?'':'tomorrow '}${pick.start}–${pick.end}</a>`:''}
    </div>
  </header>
  <section class="cover${notice?' featured':''}">
@@ -235,8 +236,8 @@ function startPanel(title,b,pick,empty){
        <div class="foot">${btn('detail','View details',notice.id,'solid')}
          ${next?btn('openPlan','See in my plan',notice.date):btn('page','Open inbox',1)}</div>`:
        `<h2>Campus updates,<br><em>one clear plan.</em></h2>
-       <p>Bring notices and deadlines into your inbox, then choose what goes on your schedule.</p>
-       <div class="foot"><button class="solid" data-do="page" data-id="6">Explore sources ${icon(13)}</button>${btn('import','Paste a notice','','line')}</div>`}
+       <p>Paste a deadline. Get a seven-day study plan that adapts when classes move or you miss a session.</p>
+       <div class="foot"><button class="solid" data-do="quick-start">Add a deadline ${icon(13)}</button>${btn('loadDemo','Load Demo Scenario','','line')}<small>7 synthetic notices</small></div>`}
    </div>
  </section>`
 }
@@ -247,7 +248,7 @@ function setupPanel(){
   [5,'Ask agents','Check deadlines and find free time.']
  ]
  const links=actions.map(([i,title,detail])=>`<button data-do="${i===2?'file':'page'}" data-id="${i}"><span class="badgeIcon">${icon(i)}</span><span><strong>${title}</strong><small>${detail}</small></span>${icon(14)}</button>`).join('')
- return panel('Set up your workspace',`<div class="shortcuts">${links}</div><div class="foot" style="margin-top:16px">${btn('loadDemo','Load Demo Scenario','','line')}<small>7 synthetic notices · 1 schedule conflict</small></div><input hidden type="file" id="file" accept=".ics">`)
+ return panel('Set up your workspace',`<div class="shortcuts">${links}</div><div class="foot" style="margin-top:16px">${btn('import','Paste a notice','','line')}<small>The demo adds 7 synthetic notices and one conflict</small></div><input hidden type="file" id="file" accept=".ics">`)
 }
 function emptyState(i,title,info,action=''){
  return '<div class="emptyState"><span class="badgeIcon">'+icon(i)+'</span><h3>'+esc(title)+'</h3><p>'+esc(info)+'</p>'+action+'</div>'
@@ -377,7 +378,7 @@ function render(){
   ?(opportunitiesSection||emptyState(3,'No opportunities yet','Import or ask the Opportunity Board peer for open issues.',btn('page','Ask agents','5','soft')))+conflictsHTML(b)
   :conflictsHTML(b)+prioritiesSection+recentSection
 
- const pick=suggestedSlot(b)
+ const pick=list.length?suggestedSlot(b):null
  body=startPanel(title,b,pick,!list.length)+(list.length||priorMode?focusModeBar():'')+`
    <div class="workspace">
      <section class="deck" aria-label="Workspace">
@@ -439,14 +440,15 @@ function render(){
 }
 function edit(e={},isEdit=false){
  draft=isEdit?e.id:null
+ const versionAtOpen=store.version
  const field=(name,label,type='text')=>'<label>'+label+'<input name="'+name+'" type="'+type+'" value="'+esc(e[name])+'"></label>'
- show(isEdit?'Edit notice':'Add a notice','<form id="edit">'+(!isEdit?'<label>Paste a message<textarea id="raw" rows="3" maxlength="3000" placeholder="Paste a notice from your class, club or department"></textarea></label>'+btn('extract','Extract details','','soft')+'<small>Review relative dates and supply missing end times.</small>':'')+field('title','Title')+'<label>Category<select name="category">'+CATEGORIES.map(c=>'<option '+(c===e.category?'selected':'')+'>'+c+'</option>').join('')+'</select></label>'+field('source','Source')+field('url','Source link','url')+field('date','Date','date')+'<div class="group">'+field('start','Start','time')+field('end','End','time')+'</div>'+field('room','Room / location (optional)')+field('courseCode','Course code (optional)')+'<label>Details<textarea name="detail" rows="3">'+esc(e.detail)+'</textarea></label>'+field('tags','Tags, comma separated')+'<label><input type="checkbox" name="shared" '+(e.shared?'checked':'')+'> Allow my AI provider to read this record</label><label><input type="checkbox" name="planned" '+(store.plan.includes(e.id)||e.planned?'checked':'')+'> Include in my plan</label><p id="error" role="alert"></p><button class="solid">Save notice</button></form>')
- $('edit').onsubmit=ev=>{ev.preventDefault();let obj=Object.fromEntries(new FormData(ev.target));obj.tags=obj.tags.split(',').map(x=>x.trim()).filter(Boolean);if(obj.courseCode&&!obj.tags.includes(obj.courseCode))obj.tags.push(obj.courseCode);let err=validateEntry(obj)||(obj.planned&&!obj.date?'Choose a date for your plan.':'');if(err){$('error').textContent=err;return}
- let rec=draft?get(draft):store.add(obj).entry;if(!rec){$('error').textContent='Unable to store this notice. Check your browser permissions and try again.';return}Object.assign(rec,cleanEntry(obj,rec.id),{shared:!!obj.shared,added:rec.added||Date.now()});if(obj.planned)store.save(rec.id,store.version);else store.remove(rec.id);modal.close();change();toast('Saved to inbox')}
+ show(isEdit?'Edit notice':'Add a notice','<form id="edit">'+(!isEdit?'<label>Paste a message<textarea id="raw" rows="3" maxlength="3000" placeholder="Paste a notice from your class, club or department"></textarea></label>'+btn('extract','Extract details','','soft')+'<small>Review relative dates and supply missing end times.</small>':'')+field('title','Title')+'<label>Category<select name="category">'+CATEGORIES.map(c=>'<option '+(c===e.category?'selected':'')+'>'+c+'</option>').join('')+'</select></label>'+field('source','Source')+field('url','Source link','url')+field('date','Date','date')+field('dueTime','Academic deadline time (optional)','time')+'<div class="group">'+field('start','Start','time')+field('end','End','time')+'</div>'+field('room','Room / location (optional)')+field('courseCode','Course code (optional)')+'<label>Details<textarea name="detail" rows="3">'+esc(e.detail)+'</textarea></label>'+field('tags','Tags, comma separated')+'<label><input type="checkbox" name="shared" '+(e.shared?'checked':'')+'> Allow my AI provider to read this record</label><label><input type="checkbox" name="planned" '+(store.plan.includes(e.id)||e.planned?'checked':'')+'> Include in my plan</label><p id="error" role="alert"></p><button class="solid">Save notice</button></form>')
+ $('edit').onsubmit=ev=>{ev.preventDefault();if(versionAtOpen!==store.version){$('error').textContent='Workspace changed. Close and review again.';return}let obj=Object.fromEntries(new FormData(ev.target));obj.tags=obj.tags.split(',').map(x=>x.trim()).filter(Boolean);if(obj.courseCode&&!obj.tags.includes(obj.courseCode))obj.tags.push(obj.courseCode);let err=validateEntry(obj)||(obj.planned&&!obj.date?'Choose a date for your plan.':'');if(err){$('error').textContent=err;return}
+ let rec=draft?get(draft):store.add(obj).entry;if(!rec){$('error').textContent='Unable to store this notice. Check your browser permissions and try again.';return}if(draft&&rec.studyFor&&(obj.shared||obj.start!==rec.start||obj.end!==rec.end||obj.category!=='Schedule'||!obj.tags.includes('Study block')))delete rec.studyFor;Object.assign(rec,cleanEntry(obj,rec.id),{shared:!!obj.shared,added:rec.added||Date.now()});if(obj.planned)store.save(rec.id,store.version);else store.remove(rec.id);modal.close();document.dispatchEvent(new Event('campussaved'));change();toast('Saved to inbox')}
 }
 function review(list,skipped=0,truncated=false,live=false){
  currentBatch=null
- const fingerprint=e=>JSON.stringify([e.title,e.date,e.start,e.source])
+ const fingerprint=e=>JSON.stringify([e.title,e.date,e.start,e.end,e.dueTime,e.source])
  const seen=new Set(store.entries.map(fingerprint)),ids=new Set()
  batch=[]
  for(let item of list){
@@ -466,7 +468,7 @@ function review(list,skipped=0,truncated=false,live=false){
  }catch{skipped++}
  }
  const updates=batch.filter(x=>x.previous).length
- const info=e=>esc([e.source,e.date,e.start,e.end].filter(Boolean).join(' · '))
+ const info=e=>esc([e.source,e.date,e.start||e.dueTime,e.end].filter(Boolean).join(' · '))
  show('Review imports','<p>'+ (batch.length-updates)+' new · '+updates+' changed · '+skipped+' skipped or unchanged. '+(truncated?'The provider returned a limited set. ':'')+'Imported items are private.</p>'+(updates?'<p>Check each update to replace the saved details, including local edits. AI access will reset to private.</p>':'')+
  batch.map(({record:e,previous,warning},i)=>'<div class="review"><label><input type="checkbox" '+(previous?'':'checked')+' name="batch" value="'+i+'"> '+(previous?'Update · ':'')+esc(e.title)+'<small>'+info(e)+'</small></label>'+(warning?'<p>'+esc(warning)+'</p>':'')+'<details><summary>Review details</summary>'+(previous?'<p>Previously saved · '+esc(previous.title)+' · '+info(previous)+'</p><p class="details">'+esc(previous.detail)+'</p>':'')+'<p class="details">'+esc(e.detail)+'</p>'+link(e.url,'Original source')+'</details></div>').join('')+(batch.length?'<div class="foot">'+btn('select','Select new','new')+btn('select','Clear selection')+'</div><div class="sticky">'+btn('accept','Import selected','','solid')+'</div>':btn('close','Done')))
 }
@@ -476,10 +478,20 @@ document.addEventListener('click',async event=>{
  if(target.closest?.('#agent-app'))return
  const {do:action,id}=target.dataset,e=get(id)
  switch(action){
+ case 'quick-start':
+  $('quick-text')?.scrollIntoView({block:'center'})
+  $('quick-text')?.focus({preventScroll:true})
+  break
+ case 'jumpStudy':
+  event.preventDefault()
+  $('study')?.scrollIntoView({block:'center'})
+  break
  case 'jumpToday':{
+  event.preventDefault()
   const today=$('pulse').querySelector('[data-do="today"]')
   if(today&&date!==day)selectDate(day,today)
   $('pulse').scrollTop=0
+  $('pulse').scrollIntoView?.({block:'start'})
   break
  }
  case 'openPlan':date=id;page=2;saveTabPage();render();openWorkspace();break
@@ -534,7 +546,7 @@ document.addEventListener('click',async event=>{
  }
  case 'lock':case 'lockExport':{
   const [d,start,,key]=id.split('|'),due=get(key),end=clock(minutes(start)+Number($('duration').value))
-  if(d<iso(new Date())||d===iso(new Date())&&minutes(start)<nextMinute()||end>'20:00'||(due?.date===d&&due.start&&end>due.start)||visible().some(r=>store.plan.includes(r.id)&&!r.done&&r.date===d&&r.start&&r.end&&r.start<end&&start<r.end)){toast('That duration no longer fits. Choose a shorter block.');break}
+  if(d<iso(new Date())||d===iso(new Date())&&minutes(start)<nextMinute()||end>'20:00'||(due?.date===d&&end>cutoffFor(due))||visible().some(r=>store.plan.includes(r.id)&&!r.done&&r.date===d&&r.start&&r.end&&r.start<end&&start<r.end)){toast('That duration no longer fits. Choose a shorter block.');break}
   const result=store.add({title:('Study · '+(due?.title||'Focus session')).slice(0,180),date:d,start,end,category:'Schedule',source:'Personal planner',detail:'',tags:['Study block']})
   if(!result.ok){toast(result.reason);break}
   store.save(result.entry.id,store.version);modal.close();change()
@@ -542,14 +554,18 @@ document.addEventListener('click',async event=>{
   break
  }
  case 'import':edit();break
- case 'extract':{if(!$('raw').value.trim()){$('error').textContent='Paste a message first.';return}let r=extractNotice($('raw').value);for(let [k,v] of Object.entries(r))if(k!=='tags'&&(k!=='source'||v)&&$('edit').elements.namedItem(k))$('edit').elements.namedItem(k).value=v;$('error').textContent=r.start&&!r.end?'Only a start time was found. Add an end time or clear both times.':'Review the suggestions and check the source.';break}
+ case 'extract':{if(!$('raw').value.trim()){$('error').textContent='Paste a message first.';return}let r=prepareImport(extractNotice($('raw').value));for(let [k,v] of Object.entries(r))if(k!=='tags'&&(k!=='source'||v)&&$('edit').elements.namedItem(k))$('edit').elements.namedItem(k).value=v;$('error').textContent=r.start&&!r.end?'Only a start time was found. Add an end time or clear both times.':'Review the suggestions and check the source.';break}
  case 'detail':show(e.title,'<p>'+esc(e.source)+(e.room?' · '+esc(e.room):'')+' · '+relative(e.date)+' '+esc(e.start)+' '+esc(e.end)+'</p><p class="details">'+esc(e.detail)+'</p><div class="foot">'+link(e.url,'Original source')+(e.id.startsWith('local-')?btn('edit','Edit',id)+btn('delete','Delete',id,'line danger'):'')+(e.date?btn('toggle',store.plan.includes(id)?'Remove from plan':'Add to plan',id):'')+'</div>');break
  case 'edit':edit(e,true);break
  case 'delete':show('Delete this notice?','<p>'+esc(e.title)+' will also be removed from your plan.</p>'+btn('confirmDelete','Delete notice',id,'line danger'));break
  case 'confirmDelete':store.remove(id);store.entries=store.entries.filter(x=>x!==e);modal.close();change();break
  case 'close':batch=[];modal.close();break
- case 'settings':show('Preferences','<label>Interests, separated by commas<input id="interests" value="'+esc(prefs.interests.join(', '))+'"></label><p>These keywords prioritize opportunities and resources on this device. Only non-sensitive interest tags may pass to the peer Opportunity Board.</p>'+btn('prefs','Save preferences','','solid'));break
- case 'prefs':prefs.interests=$('interests').value.split(',').map(s=>s.trim()).filter(Boolean).slice(0,20);modal.close();change();break
+ case 'settings':show('Preferences','<p>Choose a daily study window of at least 45 minutes. Times use your device clock.</p><div class="group"><label>Study from<input type="time" id="study-start" value="'+esc(prefs.studyStart)+'"></label><label>Until<input type="time" id="study-end" value="'+esc(prefs.studyEnd)+'"></label></div><p role="alert" id="hours-error"></p><label>Interests, separated by commas<input id="interests" value="'+esc(prefs.interests.join(', '))+'"></label><p>These keywords prioritize opportunities and resources on this device. Only non-sensitive interest tags may pass to the peer Opportunity Board.</p>'+btn('prefs','Save preferences','','solid'));break
+ case 'prefs':{
+  const start=$('study-start').value,end=$('study-end').value
+  if(!start||!end||minutes(end)-minutes(start)<45){$('hours-error').textContent='Choose at least 45 minutes within one day.';break}
+  prefs.studyStart=start;prefs.studyEnd=end
+  prefs.interests=$('interests').value.split(',').map(s=>s.trim()).filter(Boolean).slice(0,20);modal.close();change();break}
  case 'select':for(const input of document.querySelectorAll('input[name=batch]'))input.checked=id==='new'&&!batch[+input.value].previous;break
  case 'accept':{
  let n=0
@@ -643,7 +659,22 @@ document.addEventListener('click',async event=>{
  }
  }
 })
-document.addEventListener('campuschange',render)
+document.addEventListener('campusremote',()=>{
+ // An open review refers to the previous revision. Preserve entered text for copying.
+ if(modal.open){
+  const warning=document.createElement('p')
+  warning.role='alert'
+  warning.textContent='Updated in another tab. Copy any draft text, then close and review the latest version.'
+  $('inside').prepend(warning)
+  for(const b of $('inside').querySelectorAll('button'))b.disabled=true
+ }else toast('Updated from another tab')
+})
+let displayedDay=day
+document.addEventListener('campuschange',()=>{
+ if(date===displayedDay)date=day
+ displayedDay=day
+ render()
+})
 function openWorkspace(){
  if(space)space.enter(page)
 }
