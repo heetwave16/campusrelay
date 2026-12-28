@@ -1,8 +1,8 @@
 import {iso,shift,minutes,clock,CampusStore} from './core.js'
 
 // A pure projection. Only an explicit approval turns a suggestion into a saved block.
-export function cutoffFor(task){
- return task.start || task.dueTime || task.detail?.match(/^Check time before planning · ((?:[01]\d|2[0-3]):[0-5]\d)/)?.[1] || '20:00'
+export function cutoffFor(task,fallback='20:00'){
+ return task.start || task.dueTime || task.detail?.match(/^Check time before planning · ((?:[01]\d|2[0-3]):[0-5]\d)/)?.[1] || fallback
 }
 
 export function studyWindow(prefs={}){
@@ -20,7 +20,7 @@ export function planWeek(store,prefs={},now=new Date(),postpone=''){
  const saved=new Set(store.plan)
  const active=store.entries.filter(e=>!e.done)
  const due=active.filter(e=>e.category==='Academic'&&e.date>=today&&e.date<=last)
-   .sort((a,b)=>(a.date+cutoffFor(a)).localeCompare(b.date+cutoffFor(b))||a.id.localeCompare(b.id))
+   .sort((a,b)=>(a.date+cutoffFor(a,end)).localeCompare(b.date+cutoffFor(b,end))||a.id.localeCompare(b.id))
  const linked=new Map(store.entries.filter(e=>e.studyFor&&saved.has(e.id)).map(e=>[e.studyFor,e]))
  const occupied=active.filter(e=>saved.has(e.id)&&e.start&&e.end&&e.date>=today&&e.date<=last)
  const rows=[],reserved=[...occupied]
@@ -30,9 +30,9 @@ export function planWeek(store,prefs={},now=new Date(),postpone=''){
  for(const task of due){
   const old=linked.get(task.id)
   if(old?.done)continue
-  const cutoff=cutoffFor(task)
+  const cutoff=cutoffFor(task,end)
   const limit=task.date+cutoff
-  const base={taskId:task.id,title:task.title,due:task.date,cutoff,blockId:old?.id||''}
+  const base={taskId:task.id,title:task.title,due:task.date,cutoff,exact:!!cutoffFor(task,''),blockId:old?.id||''}
   const previous=old?{date:old.date,start:old.start,end:old.end}:null
   const clash=old&&occupied.find(e=>e!==old&&overlaps(old,e))
   const missed=old&&(old.date<today||old.date===today&&minutes(old.end)<=nowMin)
@@ -44,7 +44,7 @@ export function planWeek(store,prefs={},now=new Date(),postpone=''){
    continue
   }
   if(task.date===today&&minutes(cutoff)<=nowMin){
-   rows.push({...base,state:'blocked',previous,reason:'Deadline has passed today. Check for an extension.'})
+   rows.push({...base,state:'blocked',previous,reason:base.exact?'Deadline has passed today. Check for an extension.':'No study hours left today. Review your hours.'})
    continue
   }
   // Earlier deadlines get first choice. Spread sessions across days when slack permits.
@@ -52,7 +52,7 @@ export function planWeek(store,prefs={},now=new Date(),postpone=''){
   for(let d=today;d<=task.date;d=shift(d,1)){
    const stop=Math.min(minutes(end),d===task.date?minutes(cutoff):1440)
    const first=Math.max(minutes(start),d===today?earliest:0)
-   for(let t=Math.ceil(first/15)*15;t+45<=stop;t+=15){
+   for(let t=first;t+45<=stop;t+=15){
     const candidate={date:d,start:clock(t),end:clock(t+45)}
     if(old&&old.id===postpone&&d+candidate.start<old.date+old.end)continue
     if(reserved.some(e=>e!==old&&overlaps(e,candidate)))continue
@@ -60,12 +60,14 @@ export function planWeek(store,prefs={},now=new Date(),postpone=''){
     break
    }
   }
-  options.sort((a,b)=>(load.get(a.date)||0)-(load.get(b.date)||0))
+  // A displaced session gets the earliest safe replacement. Do not count it against itself.
+  if(!old)options.sort((a,b)=>(load.get(a.date)||0)-(load.get(b.date)||0))
   const slot=options[0]
   if(!slot){
    rows.push({...base,state:'blocked',previous,reason:(reason?reason+'. ':'')+'No free 45 minutes before the deadline.'})
    continue
   }
+  if(old)load.set(old.date,Math.max(0,(load.get(old.date)||0)-1))
   reserved.push(slot)
   load.set(slot.date,(load.get(slot.date)||0)+1)
   rows.push({...base,...slot,previous,state:old?'move':'new',reason:reason||'First free gap on the least busy study day'})

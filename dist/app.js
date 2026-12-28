@@ -54,7 +54,7 @@ function show(title,html){$('modal-title').textContent=title;$('inside').innerHT
 function change(){store.version++;persist()}
 function row(e,agenda=false){
  const saved=store.plan.includes(e.id),local=e.id.startsWith('local-')
- return '<article data-record="'+esc(e.id)+'" class="item '+(agenda?'timeline':'')+'">'+(agenda?'<span class="time">'+(e.start||'All day')+'</span>':'<button class="boxcheck '+(e.done?'checked':'')+'" aria-label="'+esc((e.done?'Reopen ':'Complete ')+e.title)+'" data-do="done" data-id="'+esc(e.id)+'">'+(e.done?'✓':'')+'</button>')+'<div class="grow"><div class="between"><span class="tag '+e.category+'">'+e.category+'</span><span class="when">'+(e.date?relative(e.date)+(e.start?' · '+e.start+(e.end?'–'+e.end:''):''):'')+'</span></div><h3>'+btn('detail',e.title,e.id,'title')+'</h3><small>'+esc(e.source)+(e.room?' · '+esc(e.room):'')+(local?(e.shared?' · AI enabled':' · Private'):'')+'</small><div class="foot">'+(e.date&&!e.done?btn('toggle',saved?'Remove from plan':'Add to plan',e.id,saved?'line':'soft'):'')+link(e.url,'Source')+btn('detail','Details',e.id,'jump')+'</div></div></article>'
+ return '<article data-record="'+esc(e.id)+'" class="item '+(agenda?'timeline':'')+'">'+(agenda?'<span class="time">'+(e.start||'All day')+'</span>':'<button class="boxcheck '+(e.done?'checked':'')+'" aria-label="'+esc((e.done?'Reopen ':'Complete ')+e.title)+'" data-do="done" data-id="'+esc(e.id)+'">'+(e.done?'✓':'')+'</button>')+'<div class="grow"><div class="between"><span class="tag '+e.category+'">'+e.category+'</span><span class="when">'+(e.date?relative(e.date)+(e.start?' · '+e.start+(e.end?'–'+e.end:''):e.dueTime?' · '+e.dueTime:''):'')+'</span></div><h3>'+btn('detail',e.title,e.id,'title')+'</h3><small>'+esc(e.source)+(e.room?' · '+esc(e.room):'')+(local?(e.shared?' · AI enabled':' · Private'):'')+'</small><div class="foot">'+(e.date&&!e.done?btn('toggle',saved?'Remove from plan':'Add to plan',e.id,saved?'line':'soft'):'')+link(e.url,'Source')+btn('detail','Details',e.id,'jump')+'</div></div></article>'
 }
 function compactAgendaRows(list,dateValue){
  if(!list.length)return `<div class="free">${icon(10)}No plans for ${dateValue===day?'today':dateText(dateValue)}</div>`
@@ -224,7 +224,7 @@ function startPanel(title,b,pick,empty){
    <div class="summary">
      <a href="#pulse" data-do="jumpToday">${icon(2)}${status}</a>
      ${overlapNote}
-     ${pick?`<a href="#study">${icon(12)}Study block ${pick.date===day?'':'tomorrow '}${pick.start}–${pick.end}</a>`:''}
+     ${pick?`<a href="#study" data-do="jumpStudy">${icon(12)}Study block ${pick.date===day?'':'tomorrow '}${pick.start}–${pick.end}</a>`:''}
    </div>
  </header>
  <section class="cover${notice?' featured':''}">
@@ -237,7 +237,7 @@ function startPanel(title,b,pick,empty){
          ${next?btn('openPlan','See in my plan',notice.date):btn('page','Open inbox',1)}</div>`:
        `<h2>Campus updates,<br><em>one clear plan.</em></h2>
        <p>Paste a deadline. Get a seven-day study plan that adapts when classes move or you miss a session.</p>
-       <div class="foot"><button class="solid" data-do="page" data-id="6">Explore sources ${icon(13)}</button>${btn('loadDemo','Load Demo Scenario','','line')}</div>`}
+       <div class="foot"><button class="solid" data-do="quick-start">Add a deadline ${icon(13)}</button>${btn('loadDemo','Load Demo Scenario','','line')}<small>7 synthetic notices</small></div>`}
    </div>
  </section>`
 }
@@ -378,7 +378,7 @@ function render(){
   ?(opportunitiesSection||emptyState(3,'No opportunities yet','Import or ask the Opportunity Board peer for open issues.',btn('page','Ask agents','5','soft')))+conflictsHTML(b)
   :conflictsHTML(b)+prioritiesSection+recentSection
 
- const pick=suggestedSlot(b)
+ const pick=list.length?suggestedSlot(b):null
  body=startPanel(title,b,pick,!list.length)+(list.length||priorMode?focusModeBar():'')+`
    <div class="workspace">
      <section class="deck" aria-label="Workspace">
@@ -448,7 +448,7 @@ function edit(e={},isEdit=false){
 }
 function review(list,skipped=0,truncated=false,live=false){
  currentBatch=null
- const fingerprint=e=>JSON.stringify([e.title,e.date,e.start,e.source])
+ const fingerprint=e=>JSON.stringify([e.title,e.date,e.start,e.end,e.dueTime,e.source])
  const seen=new Set(store.entries.map(fingerprint)),ids=new Set()
  batch=[]
  for(let item of list){
@@ -468,7 +468,7 @@ function review(list,skipped=0,truncated=false,live=false){
  }catch{skipped++}
  }
  const updates=batch.filter(x=>x.previous).length
- const info=e=>esc([e.source,e.date,e.start,e.end].filter(Boolean).join(' · '))
+ const info=e=>esc([e.source,e.date,e.start||e.dueTime,e.end].filter(Boolean).join(' · '))
  show('Review imports','<p>'+ (batch.length-updates)+' new · '+updates+' changed · '+skipped+' skipped or unchanged. '+(truncated?'The provider returned a limited set. ':'')+'Imported items are private.</p>'+(updates?'<p>Check each update to replace the saved details, including local edits. AI access will reset to private.</p>':'')+
  batch.map(({record:e,previous,warning},i)=>'<div class="review"><label><input type="checkbox" '+(previous?'':'checked')+' name="batch" value="'+i+'"> '+(previous?'Update · ':'')+esc(e.title)+'<small>'+info(e)+'</small></label>'+(warning?'<p>'+esc(warning)+'</p>':'')+'<details><summary>Review details</summary>'+(previous?'<p>Previously saved · '+esc(previous.title)+' · '+info(previous)+'</p><p class="details">'+esc(previous.detail)+'</p>':'')+'<p class="details">'+esc(e.detail)+'</p>'+link(e.url,'Original source')+'</details></div>').join('')+(batch.length?'<div class="foot">'+btn('select','Select new','new')+btn('select','Clear selection')+'</div><div class="sticky">'+btn('accept','Import selected','','solid')+'</div>':btn('close','Done')))
 }
@@ -478,10 +478,20 @@ document.addEventListener('click',async event=>{
  if(target.closest?.('#agent-app'))return
  const {do:action,id}=target.dataset,e=get(id)
  switch(action){
+ case 'quick-start':
+  $('quick-text')?.scrollIntoView({block:'center'})
+  $('quick-text')?.focus({preventScroll:true})
+  break
+ case 'jumpStudy':
+  event.preventDefault()
+  $('study')?.scrollIntoView({block:'center'})
+  break
  case 'jumpToday':{
+  event.preventDefault()
   const today=$('pulse').querySelector('[data-do="today"]')
   if(today&&date!==day)selectDate(day,today)
   $('pulse').scrollTop=0
+  $('pulse').scrollIntoView?.({block:'start'})
   break
  }
  case 'openPlan':date=id;page=2;saveTabPage();render();openWorkspace();break
@@ -659,7 +669,12 @@ document.addEventListener('campusremote',()=>{
   for(const b of $('inside').querySelectorAll('button'))b.disabled=true
  }else toast('Updated from another tab')
 })
-document.addEventListener('campuschange',render)
+let displayedDay=day
+document.addEventListener('campuschange',()=>{
+ if(date===displayedDay)date=day
+ displayedDay=day
+ render()
+})
 function openWorkspace(){
  if(space)space.enter(page)
 }

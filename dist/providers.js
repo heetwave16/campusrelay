@@ -78,7 +78,7 @@ function coursework(course,item,local){
   }
   // A deadline is a point in time, not a class. Do not invent a duration.
   return {title:item.title,category:'Academic',source:'Google Classroom · '+course.name,
-    tags:[trim(course.name,45)],date,url:item.alternateLink,
+    tags:[trim(course.name,45)],date,dueTime:time,url:item.alternateLink,
     detail:(time?'Due '+date+' at '+time+' (local time)\n':'')+(item.description||'')}
 }
 

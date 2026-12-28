@@ -129,7 +129,7 @@ export function mountSpace(ui){
  function suggest(){
   const q=$('intent').value.trim().toLowerCase()
   $('matches').innerHTML=q?store.entries.filter(e=>e.title.toLowerCase().includes(q)).slice(0,5).map(e=>action('notice:'+e.id,e.title)).join(''):
-   ['Clear my next clash','Find a 45m Python sprint tomorrow','Show upcoming deadlines'].map(s=>action('idea:'+s,s)).join('')
+   ['Plan my week','Clear my next clash','Find a 45m Python sprint tomorrow','Show upcoming deadlines'].map(s=>action('idea:'+s,s)).join('')
  }
  $('intent').oninput=suggest
  $('intent').onkeydown=e=>{if(e.key==='Enter')cmd.querySelector('[data-relay=ask]').click()}
@@ -146,6 +146,13 @@ export function mountSpace(ui){
   const target=/github|issues|opportunit/i.test(text)?3:clash||study?2:/course/i.test(text)?7:/resource/i.test(text)?4:/import|source/i.test(text)?6:0
   navigate(target)
   pilot()
+  if(!engine()?.byokKey&&/plan (my|the) week|replan|reschedule my study/i.test(text)){
+   closeDrawer()
+   if(!week.length){toast('Add an academic deadline within seven days.');return $('quick-text')?.focus()}
+   $('adaptive-week')?.scrollIntoView({block:'center'})
+   pulse($('adaptive-week'))
+   return
+  }
   if(engine()?.byokKey){
    if(!await engine().askFromWorkspace(text))toast('Finish the current turn before starting another.')
    return
@@ -282,7 +289,7 @@ export function mountSpace(ui){
   box.ondragleave=()=>box.classList.remove('over')
   box.ondrop=e=>{e.preventDefault();box.classList.remove('over');read(e.dataTransfer.files[0])}
   $('quick-review').onclick=()=>{
-   if(items.length===1)ui.edit({...items[0],shared:false,planned:items[0].category==='Schedule'})
+   if(items.length===1&&!items[0].providerId)ui.edit({...items[0],shared:false,planned:items[0].category==='Schedule'})
    else if(items.length)ui.review(items)
   }
   preview()
@@ -318,7 +325,7 @@ export function mountSpace(ui){
   const next=planWeek(store,prefs,new Date(),postpone)
   if(!force&&JSON.stringify(next)===JSON.stringify(week))return
   week=next
-  if(!week.length){panel.hidden=true;return}
+  if(!week.length){panel.replaceChildren();panel.hidden=true;return}
   const pendingRows=week.filter(r=>r.state==='new'||r.state==='move')
   const moved=pendingRows.filter(r=>r.state==='move')
   const blocked=week.filter(r=>r.state==='blocked')
@@ -338,7 +345,7 @@ export function mountSpace(ui){
    html+='<article class="week-row '+r.state+'"><div><small>'+label+'</small>'+
      (old?'<s>'+esc(when(old.date,old.start))+'</s>':'')+
      (r.start?'<b>'+esc(when(r.date,r.start)+'–'+r.end)+'</b>':'')+'</div>'+
-     '<div><strong>'+esc(r.title)+'</strong><p>Due '+esc(when(r.due,r.cutoff))+' · '+esc(r.reason)+'</p></div><div class="foot">'+
+     '<div><strong>'+esc(r.title)+'</strong><p>Due '+esc(when(r.due,r.exact?r.cutoff:'').trim())+' · '+esc(r.reason)+'</p></div><div class="foot">'+
      (r.state==='saved'?action('later:'+r.blockId,'Can’t make it'):'')+
      (r.blockId?action('complete:'+r.blockId,'Studied'):r.state==='blocked'?action('review-task:'+r.taskId,'Review deadline'):'')+'</div></article>'
   }

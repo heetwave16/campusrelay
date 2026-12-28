@@ -69,3 +69,22 @@ test('later request keeps other saved blocks stable and respects study hours',()
  assert.equal(rows[1].state,'saved')
  assert.equal(planWeek(s,{studyStart:'10:00',studyEnd:'12:00'},at('08:30'))[0].start,'10:00')
 })
+test('agent week projection excludes private names, IDs and timing effects',async()=>{
+ const {registerActions}=await import('../dist/site-actions.js')
+ const {store,day}=await import('../dist/board.js')
+ const {shift}=await import('../dist/core.js')
+ const actions={}
+ registerActions({register:d=>actions[d.name]=d.execute})
+ const date=shift(day,1)
+ const entry=store.add(task('Visible assignment',date)).entry
+ entry.shared=true
+ const before=actions.read_plan().studyDraft
+ assert.equal(before[0].title,entry.title)
+ const hidden=store.add({...task('Private review',date),category:'Schedule',start:'09:00',end:'20:00'}).entry
+ store.save(hidden.id,store.version)
+ store.add(task('Private deadline',date))
+ const result=actions.get_workspace_state()
+ assert.deepEqual(result.studyDraft,before)
+ assert.ok(!JSON.stringify(result).includes(hidden.id))
+ assert.doesNotMatch(JSON.stringify(result),/Private review|Private deadline/)
+})

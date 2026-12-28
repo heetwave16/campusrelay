@@ -145,3 +145,5 @@ try{
 }finally{await browser.close()}
 
 await import('./providers.browser.mjs')
+
+await import('./adaptive.browser.mjs')
