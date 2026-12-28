@@ -1,38 +1,38 @@
 # CampusRelay verification · 28 December 2026
 
-Base commit 17f31c3. Work recovered in feature/notice-recovery after the original Mac workspace disconnected. The two working directories are independent. Use this branch for review.
+**Release decision — NO-GO.** The feature branch works locally. Authenticated inference, the released build and the recorded entry still need verification. See the [release checklist](GO_NO_GO.md).
 
-## Deployed URLs
+## What the evidence means
 
-The existing read-only GitHub Actions workflow ran the official Cognizant checker pinned at a5efcf59148eebb7f37a97874532f9f6d03637df. Both jobs checked the published files and opened the deployed page in Chrome.
+LIVE means an actual external endpoint answered or an external check was inspected. FIXTURE means a controlled input, model reply, clock, local build or test setup. NOT RUN means the result is unknown. Local tests never establish production readiness.
 
-| Production site | Official result | Evidence |
+| Scope | Result | Evidence |
 | --- | --- | --- |
-| https://campusrelay-alpha.vercel.app/ | PASS, real model skipped | [Workspace job](https://github.com/heetwave16/campusrelay/actions/runs/52100670221/job/161773855401) |
-| https://heetwave16.github.io/campusrelay/ | PASS, real model skipped | [Board job](https://github.com/heetwave16/campusrelay/actions/runs/52100670221/job/161775206825) |
+| Recovered baseline | FIXTURE | The local branch pointed to 92ac4689dc43cae2473e03215bc5014d8ef59490. All 102 tests passed before changes. GitHub lacked that commit. Its original file tree 1c47d3c7f79ab6ce737d97236bebb1d8ddd32cea was reproduced on the same 17f31c3 parent. |
+| Updated branch | FIXTURE | 109/109 Node tests, build, static preflight for dist and docs and the complete Chromium suite passed. The standalone HTML produced two sessions for a 90-minute essay. |
+| Two local origins | FIXTURE | Both passed the [official checker](https://github.com/cognizant-ai-labs/agentic-web/tree/a5efcf59148eebb7f37a97874532f9f6d03637df/conformance) with local-site and scripted-only, with expected HTTP warnings. The CLI could not enumerate interfaces in this environment. The checker classes received the loopback interface list via their test inputs. No checker rules or source files changed. |
+| Earlier production runs | LIVE files, FIXTURE model | [Workspace job](https://github.com/heetwave16/campusrelay/actions/runs/52100670221/job/161773855401) and [board job](https://github.com/heetwave16/campusrelay/actions/runs/52100670221/job/161775206825) both reported PASS. P2 skipped real inference in each. Those jobs predate this branch. |
+| Fresh production checks | LIVE failed to finish | Both manifest, links and network JSON sets returned HTTP 200. Both browser checks failed P1 with ERR_TUNNEL_CONNECTION_FAILED in this runner. Repeat from a normal network after deployment. |
+| Public opportunity | LIVE | A direct search returned 12 records. The local two-origin UI showed 3 after consent, staged and saved a sprint, then undid it. The browser test forwarded only the public search through Node using the workspace proxy. The service returned HTTP 200. No issue was edited. Direct deployed browser transport remains unverified. |
+| Provider failure paths | FIXTURE | At 375 and 1440 px, tested 401, 403, 429, accelerated timeout, offline request, invalid JSON, disallowed tool and cancellation. Prior records survived. An already loaded page could approve offline. No offline cold-start claim. |
+| Accessibility | FIXTURE | axe-core WCAG A/AA rules through 2.1 reported zero violations in tour, empty brief, draft, saved week and repair at both widths. Initial search label mismatch fixed. Physical devices and screen readers remain NOT RUN. |
+| Lighthouse 13.9.1 | FIXTURE | Local empty brief, performance improved from 68 to 97 desktop and 52 to 89 mobile. Final accessibility, best practices and SEO were 100 on both. CLS was zero. Mobile LCP was 2.8 seconds. Single lab runs vary. |
 
-Both reports explicitly say the checker lacked a key. Repeat the official check after deploying any changes. Earlier local runs failed at DNS lookup and network-interface enumeration.
+## Agent evaluation
 
-## Branch
+**NOT RUN — Gemini 3.1 Flash-Lite.** GEMINI_API_KEY was absent. Zero of 54 planned judgments returned. Live pass rate, p50, p95 and estimated cost are unavailable. No model quality conclusion follows.
 
-- Baseline 77 tests. Updated suite 102 passing, including 18 notice cases. Build, standalone syntax and project preflight passed.
-- Chromium at 375 × 850 and 1440 × 850. Fresh profile, editable estimate, no premature write, private conflict, repair, undo, separate board consent, saved sprint and sprint undo. Browser tests use a controlled clock and fixture issue. These are viewport tests, not physical-device tests.
-- The existing suite also covered cross-tab changes, elapsed sessions, export, connector fixtures, privacy and registration. The new provider browser test used scripted replies to exercise denial, consent, two tools and private-data exclusion.
-- Separate live search reached the board through the real local bridge and returned GitHub HTTP 200. The test forwarded the public GitHub request through Node with the environment proxy because Chromium did not trust the proxy certificate. The shipped browser code has no new proxy or server requirement. No issue was posted or claimed.
+**FIXTURE — 54/54 scripted checks passed.** The test deliberately synthesizes replies from the parser to check the evaluation plumbing. This is circular as a measure of model quality. The [18 notices](tests/notices.mjs) cover missing or invalid dates, moved deadlines, explicit durations, multi-task notices, junk and injected commands. The runner sends only these synthetic strings, including adversarial samples that the browser can keep local.
 
-## Real-model evaluation remains blocked
-
-On the original machine the runner attempted the [18 synthetic notices](tests/notices.mjs) against Gemini 3.1 Flash-Lite. All 18 stopped at ENOTFOUND before receiving a model response. No successful or failed judgments were measurable. No tool calls ran. The first DNS failure took 25 ms, the others 0–2 ms. No token usage or invoice data was returned. No model key was available in the recovered workspace. Local and fixture passes do not count as real-model passes.
-
-Run from the repository with GEMINI_API_KEY set locally, or use a private ignored .env file and Node 22+.
+Run with Node 22+ and GEMINI_API_KEY already in the process environment. Never put the key in command history, logs, browser captures or Git.
 
 ```sh
-node --env-file=.env tools/model-eval.mjs
+node tools/model-eval.mjs
 ```
 
-Only synthetic notices leave this script. Each JSON line gives case number, status, tool names, responses, elapsed milliseconds and estimated USD. Expect identify_work and outline_work for actionable work, or ignore_noise for junk. Check dates, explicit durations, changed-task identity and feasibility. The script stops on authentication, billing or rate-limit errors. Limits are three requests and 45 seconds per case. At most 54 requests for the whole run. The [standard list price](https://ai.google.dev/gemini-api/docs/pricing) calculation uses $0.25 per million input tokens and $1.50 per million output tokens. Actual billing can differ. Missing usage gives null.
+Each round uses fresh state for each case. The harness checks the expected dates, time, explicit effort, tool path, update identity, refusal of bad drafts and private, conflict-free blocks before cutoff. It cannot grade the pedagogical quality of a proposed step. The summary reports answered cases, missing runs, all-three successes, end-to-end latency and [standard text list-price estimates](https://ai.google.dev/gemini-api/docs/pricing) at $0.25 input and $1.50 output per million tokens. Missing usage gives no total. Actual billing may differ. It stops on authorization, billing, rate-limit or initial transport failures. Each case allows up to three requests over 45 seconds. No automatic paid fallback.
 
-## Reproduce local checks
+## Reproduce the local run
 
 ```sh
 npm test
@@ -42,4 +42,13 @@ npm install --no-save --package-lock=false playwright@1.56.1
 npm start
 ```
 
-In another terminal with CHROME set to your Chrome executable, run `node tests/browser.mjs`. This includes the mobile, desktop and model-boundary tests.
+In another terminal set CHROME to your Chromium or Chrome executable and run `node tests/browser.mjs`. Use the pinned checker from its own checkout with the server running.
+
+```sh
+node conformance/check_site.mjs http://127.0.0.1:8787/ --local-site --scripted-only
+node conformance/check_site.mjs http://127.0.0.1:8788/ --local-site --scripted-only
+node conformance/check_site.mjs https://campusrelay-alpha.vercel.app/
+node conformance/check_site.mjs https://heetwave16.github.io/campusrelay/
+```
+
+The official checker's optional real exchange uses its own Otari credential. The Gemini suite exercises the notice tool loop separately. Never substitute a Gemini key for an Otari key.

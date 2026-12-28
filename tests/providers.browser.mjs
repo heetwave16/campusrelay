@@ -80,6 +80,7 @@ try{
  await page.goto('http://127.0.0.1:8787/#workspace/brief')
  await page.waitForFunction(()=>window.__nsweb?.engine.top.network)
  assert.equal(await page.locator('#storage').isVisible(),false)
+ await page.click('.notice-tools summary')
  await page.locator('[data-do=loadDemo]').first().click()
  assert.match(await page.innerText('#storage'),/in this tab only/)
  assert.match(await page.innerText('#screen'),/30 min overlap/i)

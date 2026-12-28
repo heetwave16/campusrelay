@@ -22,6 +22,7 @@ try{
  const snapshot=page=>page.evaluate(()=>JSON.parse(localStorage.getItem('campusrelay-v3')))
  async function add(page,raw){
   await page.fill('#quick-text',raw)
+  await page.click('.notice-tools summary')
   await page.click('#quick-review')
   await page.click('#edit button.solid')
   await page.waitForSelector('#edit',{state:'detached'})

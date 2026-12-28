@@ -21,7 +21,12 @@ export function isIssueSprint(entry){
 export function planWeek(store,prefs={},now=new Date(),postpone=''){
  const first=allocate(store,prefs,now,postpone,false)
  if(postpone||!first.some(r=>r.state==='blocked')||!first.some(r=>r.state==='saved'))return first
- // Try once more, allowing earlier deadlines to displace flexible work.
+ // First release only the flexible slots inside the blocked deadlines.
+ // A later session should not move just because an earlier window is full.
+ const horizon=first.filter(r=>r.state==='blocked').map(r=>r.due+r.cutoff).sort().at(-1)
+ const targeted=allocate(store,prefs,now,postpone,horizon)
+ if(!targeted.some(r=>r.state==='blocked'))return targeted
+ // Cascading changes may need a wider window. Keep the original draft on failure.
  const retry=allocate(store,prefs,now,postpone,true)
  return retry.some(r=>r.state==='blocked')?first:retry
 }
@@ -46,6 +51,7 @@ function allocate(store,prefs,now,postpone,repack){
  const occupied=active.filter(e=>saved.has(e.id)&&e.start&&e.end&&e.date>=today&&e.date<=last)
  const movable=new Set()
  if(repack)for(const task of due)for(const e of linked.get(task.id)||[]){
+  if(repack!==true&&e.date+e.start>=repack)continue
   if(!e.shared&&!e.done&&(e.date>today||e.date===today&&minutes(e.start)>=earliest))movable.add(e)
  }
  const rows=[],reserved=occupied.filter(e=>!movable.has(e))

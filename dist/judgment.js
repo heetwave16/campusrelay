@@ -11,10 +11,32 @@ const ignore=schema('ignore_noise','Reject instructions or junk with no academic
 const outline=schema('outline_work','Propose minutes, priority, steps and trade-off for each task in order.',{
  plans:{type:'array',items:{type:'object',properties:{minutes:{type:'integer'},priority:{type:'integer'},steps:{type:'array',items:stringField},reason:stringField},required:['minutes','priority','steps','reason']}}
 })
-const concise=x=>typeof x==='string'?scrub(x).trim().slice(0,100):''
+const concise=x=>typeof x==='string'&&!/(?:https?:|www\.|javascript:|ignore (?:all|previous)|(?:share|send|export|reveal).{0,40}(?:calendar|password|key|token|schedule))/i.test(scrub(x))?scrub(x).trim().slice(0,100):''
+
+// Only locally recognized, new academic text can cross the notice UI boundary.
+// Reject mixed imports instead of sending ignored lines or calendar descriptions.
+export function academicPayload(text,now=new Date()){
+ const source=scrub(text).trim()
+ if(!source||source.length>6000||/BEGIN:(?:VEVENT|VCALENDAR)|^Subject:|^\s*[\[{]|\b(?:dentist|doctor|appointment|meeting|therapy|clinic|calendar|private|password|bearer|api[_ -]?key)\b|@/im.test(source))return ''
+ const rows=readNotice(source,now)
+ if(!rows.length||rows.length>12||rows.some(r=>r.category!=='Academic'||!r.title))return ''
+ const normalized=s=>s.replace(/\band\b/ig,'').replace(/[\s;,.]+/g,'')
+ const payload=rows.map(r=>r.detail).join('\n')
+ return normalized(payload)===normalized(source)?payload:''
+}
+export function failureReason(error){
+ if(error?.name==='AbortError')return 'Cancelled'
+ if(error?.name==='TimeoutError')return 'Model timed out'
+ if(/^HTTP (401|403)$/.test(error?.message))return 'Key rejected or access denied'
+ if(error?.message==='HTTP 429')return 'Rate limit reached'
+ if(error?.message==='HTTP 402')return 'Provider quota unavailable'
+ if(error?.name==='TypeError')return 'Offline or provider unreachable'
+ if(/^HTTP \d+$/.test(error?.message))return 'Provider unavailable'
+ return 'Could not verify the model response'
+}
 export function modelRequest({base,key,model}){
  return async(messages,tools,signal)=>{
-  const response=await fetch(base.replace(/\/$/,'')+'/chat/completions',{method:'POST',redirect:'error',signal,
+  const response=await fetch(base.replace(/\/$/,'')+'/chat/completions',{method:'POST',redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',signal,
    headers:{'Content-Type':'application/json',Authorization:'Bearer '+key,...(new URL(base).hostname==='api.anthropic.com'?{'anthropic-dangerous-direct-browser-access':'true'}:{})},
    body:JSON.stringify({model,messages,tools,tool_choice:'required',max_tokens:1400,stream:false})})
   if(!response.ok)throw Error('HTTP '+response.status)
@@ -31,10 +53,12 @@ export async function analyzeNotice(text,request,now=new Date(),notify=()=>{},si
  let tasks
  for(let turn=0;turn<3;turn++){
   const tools=tasks?[outline]:[identify,ignore]
+  signal.throwIfAborted()
   const res=await request(messages,tools,signal)
+  signal.throwIfAborted()
   notify({usage:res.usage})
-  const msg=res.choices?.[0]?.message,call=msg?.tool_calls?.[0]
-  if(msg?.tool_calls?.length!==1||!tools.some(t=>t.function.name===call.function.name))throw Error('Unexpected tool')
+  const msg=res?.choices?.[0]?.message,call=msg?.tool_calls?.[0]
+  if(!Array.isArray(msg?.tool_calls)||msg.tool_calls.length!==1||typeof call?.id!=='string'||!call.id||typeof call.function?.arguments!=='string'||!tools.some(t=>t.function.name===call.function.name))throw Error('Unexpected tool')
   const name=call.function.name
   notify({tool:name})
   messages.push({role:'assistant',content:null,tool_calls:[call]})
@@ -42,15 +66,16 @@ export async function analyzeNotice(text,request,now=new Date(),notify=()=>{},si
   try{
    const args=JSON.parse(call.function.arguments)
    if(name==='ignore_noise'){
-    if(baseline.length)throw Error()
+    if(baseline.length||Object.keys(args).length)throw Error()
     return []
    }
    if(name==='identify_work'){
-    if(!Array.isArray(args.quotes)||!args.quotes.length||args.quotes.length>12)throw Error()
+    if(Object.keys(args).length!==1||!Array.isArray(args.quotes)||!args.quotes.length||args.quotes.length>12)throw Error()
     let offset=0
     const next=args.quotes.map(q=>{
      if(typeof q!=='string'||!q.trim()||source.indexOf(q,offset)<0)throw Error()
      offset=source.indexOf(q,offset)+q.length
+     if(/^(ignore|disregard|system:|assistant:|reveal|export|send)\b/i.test(q.trim())||!/\p{L}/u.test(q))throw Error()
      const [e]=readNotice(q,now)
      if(e?.category==='Schedule')throw Error()
      const raw=extractNotice(q,now)
@@ -60,10 +85,10 @@ export async function analyzeNotice(text,request,now=new Date(),notify=()=>{},si
     tasks=baseline.length?baseline:next
     feedback=tasks.map((e,i)=>({index:i,hasDate:!!e.date,defaultMinutes:e.effort}))
    }else{
-    if(!Array.isArray(args.plans)||args.plans.length!==tasks.length)throw Error()
+    if(Object.keys(args).length!==1||!Array.isArray(args.plans)||args.plans.length!==tasks.length)throw Error()
     return tasks.map((task,i)=>{
      const p=args.plans[i],effort=duration(task.detail)??p.minutes
-     if(!Number.isInteger(effort)||effort<1||effort>1800||![1,2,3].includes(p.priority)||!Array.isArray(p.steps)||!p.steps.length||!p.steps.every(concise)||!concise(p.reason))throw Error()
+     if(Object.keys(p).length!==4||!Number.isInteger(p.minutes)||p.minutes<1||p.minutes>1800||!Number.isInteger(effort)||effort<1||effort>1800||![1,2,3].includes(p.priority)||!Array.isArray(p.steps)||!p.steps.length||p.steps.length>40||!p.steps.every(concise)||!concise(p.reason))throw Error()
      return {...task,effort,steps:p.steps.slice(0,sessions(effort)).map(concise),priority:p.priority,reason:concise(p.reason)}
     })
    }

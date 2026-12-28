@@ -117,7 +117,9 @@ function animateView(){
  artObserver?.disconnect()
  if(artObserver)screen.querySelectorAll('.flight,.orbits').forEach(el=>artObserver.observe(el))
  if(page!==lastPage){
+  const initial=lastPage===undefined
   lastPage=page
+  if(initial)return
   if(!screen.querySelector||motionPreference?.matches)return
   const parts=page===0?['.masthead','.cover','.deck','#pulse']:['.lead',':scope > .panel, :scope > .columns']
   parts.forEach((selector,i)=>reveal(screen.querySelector(selector),0,12,1,i*48))

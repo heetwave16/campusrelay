@@ -4,11 +4,13 @@
 
 Paste a notice, review a realistic workload, and reserve private study time. When a lab moves, see the replacement before approving. Use a remaining gap to start a public GitHub issue.
 
-[Daily brief](https://campusrelay-alpha.vercel.app/#workspace/brief) · [Feature audit](PRODUCT_AUDIT.md) · [105-second demo](DEMO_SCRIPT.md) · [Verification](VERIFICATION.md)
+[Daily brief](https://campusrelay-alpha.vercel.app/#workspace/brief) · [Feature audit](PRODUCT_AUDIT.md) · [Demo rehearsal](DEMO_SCRIPT.md) · [Verification](VERIFICATION.md)
+
+**Review build · 28 December 2026** — FIXTURE local tests passed. LIVE issue search worked through the two local sites using Node for the public request. NOT RUN authenticated Gemini. [Release decision](GO_NO_GO.md) · [Submission draft](DEVPOST_SUBMISSION.md)
 
 ## What changed during the hackathon
 
-This branch extends the existing open-agentic workspace, local planner, consent bridge and Opportunity Board. The previous planner proposed one 45-minute block per dated academic item. The new notice path estimates work, drafts multiple sessions, matches updated deadlines, repairs clashes and offers a free gap. It adds editable estimates, optional local memory, a bounded model tool loop and one-step Undo. Secondary panels sit under **Schedule, inbox & tools**. The public URLs continue to serve their deployed versions until a release.
+This branch extends the existing open-agentic workspace, local planner, consent bridge and Opportunity Board. The previous planner proposed one 45-minute block per dated academic item. The new notice path estimates work, drafts multiple sessions, matches updated deadlines, repairs clashes and offers a free gap. It adds editable estimates, optional local memory, a bounded model tool loop and one-step Undo. Secondary panels sit under **Schedule, inbox & tools**. Ambiguous dates, times and matching tasks now require review. The activity trail describes the notice destination and what stayed local. Direct workspace links skip loading the tour art. The public URLs continue to serve their deployed versions until a release.
 
 ## Try it locally without a key
 
@@ -24,9 +26,9 @@ This branch extends the existing open-agentic workspace, local planner, consent 
 
 Deadlines come first. Priority breaks ties. The scheduler protects fixed commitments, keeps valid sessions and tries one reallocation if an urgent deadline cannot fit. Missed unfinished blocks, saved changes and same-origin tab updates trigger review. The open brief and plan check every 15 seconds and on return. Closed tabs do no work. Saving rechecks the proposal. Blocked drafts show the shortage. Edit hours saves your local study window. Forget hours resets it.
 
-**Optional AI.** Configure a model locally, paste academic text, then choose **Estimate with my model**. Approve sending only this paste. Remove personal information first. The model chooses **identify_work** or **ignore_noise**. The reader checks source quotes. Validated work goes to **outline_work** for estimates, priorities, steps and trade-offs. Code computes dates, availability and writes. The model receives no saved schedule, private conflicts or board results through this path. Pasted text and public issue titles are untrusted data. No model tool can write or share. Three requests maximum per analysis, 45 seconds total, with cancellation and labelled local fallback. Chat and explicit record sharing remain separate.
+**Optional AI.** Configure a model locally, paste academic text, then choose **Estimate with my model**. Check the exact academic text and destination before approving. Unrecognized fragments, detected mixed content and calendar files stay local. Remove personal information first. Review your text because automatic screening can miss private phrases. The model chooses **identify_work** or **ignore_noise**. The reader checks source quotes. Validated work goes to **outline_work** for estimates, priorities, steps and trade-offs. Code computes dates, availability and writes. The model receives no saved schedule, private conflicts or board results through this path. Pasted text and public issue titles are untrusted data. No model tool can write or share. Three requests maximum per analysis, 45 seconds total, with cancellation and labelled local fallback. Chat and explicit record sharing remain separate.
 
-**Independent board.** The existing browser bridge resolves the second origin and invokes search_board only after consent. Inspect the receipt in Developer. The workspace also retains file imports, calendar export, timers, focus modes and provider settings.
+**CampusRelay’s own board.** The existing browser bridge resolves the second origin and invokes search_board only after consent. Inspect the receipt in Developer. The workspace also retains file imports, calendar export, timers, focus modes and provider settings.
 
 ### Connect a model
 
@@ -36,7 +38,7 @@ Google AI Studio uses the native catalog and the OpenAI-compatible chat endpoint
 
 ## Local edition
 
-Open **Start CampusRelay.command** on macOS with Node 22 or newer. The independent board is included under docs/. No package install is needed for the app. The launcher verifies both manifests before opening the workspace. Stop with Control-C in the launcher window. Alternatively run `node server.mjs` from campusrelay and open http://127.0.0.1:8787. The independent opportunity board runs on http://127.0.0.1:8788.
+Open **Start CampusRelay.command** on macOS with Node 22 or newer. Our separately hosted board is included under docs/. No package install is needed for the app. The launcher verifies both manifests before opening the workspace. Stop with Control-C in the launcher window. Alternatively run `node server.mjs` from campusrelay and open http://127.0.0.1:8787. The independent opportunity board runs on http://127.0.0.1:8788.
 
 The standalone HTML edition supports local planning and imports only. It uses its own browser storage. Use the server edition for connected accounts, agent tools and the opportunity board. Tabs on the same origin and profile receive saved updates. Avoid simultaneous edits to a record. Personal data is kept in unencrypted browser storage. Export before changing profiles or clearing site data. Source JSON exports include private content. The workspace starts empty and can migrate personal records from v2 on the same origin.
 

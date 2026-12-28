@@ -1,39 +1,14 @@
-# CampusRelay | 1 minute 45 seconds
+# CampusRelay demo rehearsal · 105 seconds
 
-Record this branch in a fresh browser profile. Open Daily brief. Use your own English narration. Hide credentials, notifications and unrelated tabs. Check the board before recording. The time labels below are recording cues.
+Record in English in your own voice. Use a fresh browser profile, hide browser chrome and notifications, and keep the recording silent apart from your narration. Use the released build after the public checks pass. The current dry run uses local planning and no model credential.
 
-### 0–12 seconds · One student action
+| Time | Browser action | Heet’s narration |
+| --- | --- | --- |
+| 0–12 s | Show the empty daily brief. Paste “Physics project due in 4 days at 4 pm, 3 hours”. | “I’m Heet. I’ve got a physics project, a lab that keeps moving, and one question. Can another website help fill my week without seeing my calendar?” |
+| 12–30 s | Show Local planner, the editable 180 minutes and four sessions. Approve. | “I pasted one notice. CampusRelay found the deadline and split three hours into four study sessions. I can change the estimate. This first pass runs in my browser. Nothing gets saved until I approve.” |
+| 30–53 s | Paste a synthetic lab overlapping exactly the first block. Show the changed time and three unchanged sessions. Approve. | “Now my lab takes the first slot. Watch this row. It tells me why the old time stopped working and where the session can go. Three other sessions stay put. One click saves the lab and the repair together.” |
+| 53–65 s | Choose Undo last save. Show the restored time. | “If that message was wrong, I can undo the whole change. My original study time is back.” |
+| 65–86 s | Choose Find a good first issue. Show the consent prompt, then Allow once. Frame only the filters and the suggested time. | “I’ve got another gap. Our second site can search for a small open-source task. It asks first. The request contains a language and a label. My classes and my free time stay here.” |
+| 86–105 s | Show the activity entry for search_board and local availability. Keep third-party text outside the frame. | “That search ran through the board’s published action. CampusRelay checked the result against my week locally. The next step is mine. I can reserve forty-five minutes to get started, or leave the gap free.” |
 
-Paste **Physics project due tomorrow at 4 pm, 3 hours**.
-
-“I used to copy a deadline into my calendar and still have to work out when to do the work. Watch what happens when I paste this one notice.”
-
-### 12–32 seconds · Show the draft
-
-Point to the estimate, change 180 to 135, then restore 180. Select Remember if useful.
-
-“Three hours becomes four sessions. When I edit the estimate, the whole draft changes. I can remember my own estimate for future projects. The local planner checks available times on this device.”
-
-Optional substitution, only after successful inference. Start with the same notice, choose **Estimate with my model**, confirm the text and show the two real tool names and returned steps. Say “I allowed my model to read this notice. It identified the work and outlined the steps. My calendar stayed here.” Cut waiting time if needed. Never record a fixture or describe a fallback as AI.
-
-### 32–60 seconds · Force a real clash
-
-Click **Approve & save privately**. Copy the first block’s actual date and start and end times into **Private lab YYYY-MM-DD HH:MM–HH:MM**. Paste the resulting line. Point to the crossed-out time and replacement.
-
-“My lab moved. CampusRelay spotted the clash and found another time before the deadline. I can see what moved and why. Nothing changes until I approve.”
-
-Approve. Point out **Undo last save**.
-
-### 60–90 seconds · Cross the boundary
-
-Click **Find a good first issue**. Pause on the permission dialog. Choose **Allow once**. Select a real result and **Stage 45m Sprint**.
-
-“Here’s a gap I hadn’t noticed. A separate site searches public GitHub issues. See exactly what leaves my browser. The timetable stays here. I’m reserving time to start, with no promise I’ll finish the issue in 45 minutes.”
-
-If GitHub is unavailable, show the error and decline a retry. Say “The board is unavailable. My private plan still works.” Re-record when live results return.
-
-### 90–105 seconds · End on control
-
-Approve the sprint, show the saved link, then click **Undo last save**.
-
-“I can take that back in one tap. My project stays planned. Nothing was posted to GitHub. Recovery runs while the workspace is open.”
+**Recording checks.** Use only fictional notices. The lab text could be “Private lab tomorrow 09:00–09:45” if that matches the first session. Rehearse the actual time on recording day. Use the browser’s activity or developer view to locate the action receipt. Exclude external issue titles, third-party marks, account names, keys and unlicensed imagery. If the live board cannot complete the search, omit the final search claim and end with the decline and privacy boundary. Never splice in fixture results. Keep the final export below two minutes.

@@ -36,6 +36,11 @@ export function readNotice(raw,now=new Date()){
   if(relative)e.date=shift(iso(now),+relative[1])
   if(/day after tomorrow/i.test(timing))e.date=shift(iso(now),2)
   if(/\b(?:next week|sometime|soon|later this week|tbd)\b/i.test(timing)&&!relative)e.date=''
+  // A choice or an invalid clock needs an explicit answer, never a default cutoff.
+  const clocks=[...timing.matchAll(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/ig)].filter(m=>m[2]||m[3])
+  const invalidClock=clocks.some(([,h,m,ap])=>+h>23||+m>59||ap&&(+h<1||+h>12))
+  const ambiguousDay=/\b(?:or|either)\s+(?:on\s+)?(?:mon|tue|wed|thu|fri|sat|sun|today|tomorrow|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|\d{1,2}[/.])/i.test(timing)
+  if(ambiguousDay)e.date=''
   const fixed=!!(e.start&&e.end&&/(?:\d|am|pm)\s*(?:–|—|-|to|until)\s*\d/i.test(timing))||
    (!work.test(part)&&/\b(?:meeting|class|lab|lecture|appointment|seminar)\b/i.test(part))
   if(!fixed&&!work.test(part)&&!moved){
@@ -44,8 +49,8 @@ export function readNotice(raw,now=new Date()){
   }
   const title=part.split(/\b(?:due|deadline|moved|extended|changed|postponed|rescheduled|by|now due)\b/i)[0].trim()||part
   result.push({title:title.slice(0,180),source:'Pasted notice',detail:part.slice(0,3000),tags:e.tags,date:e.date,
-   category:fixed?'Schedule':'Academic',start:fixed?e.start:'',end:fixed?e.end:'',dueTime:fixed?'':e.start,
-   effort:fixed?0:estimate(part),moved,priority:1,steps:[]})
+   category:fixed?'Schedule':'Academic',start:fixed?e.start:'',end:fixed?e.end:'',dueTime:fixed||invalidClock||clocks.length>1?'':e.start,
+   needsTime:!fixed&&(invalidClock||clocks.length>1),effort:fixed?0:estimate(part),moved,priority:1,steps:[]})
  }
  return result
 }
@@ -63,6 +68,9 @@ export function prepareNotice(store,records,prefs={}){
     e.previous=old.date+' '+(old.dueTime||'')
     if(!duration(e.detail))e.effort=old.effort||e.effort
     e.steps=old.steps||e.steps
+   }else if(matches.length){
+    e.originalEffort=e.effort
+    e.candidates=matches.map(t=>({id:t.id,date:t.date,dueTime:t.dueTime}))
    }else if(e.moved)e.unmatched=true
   }
   return e
@@ -73,6 +81,8 @@ export function stageNotice(store,prefs,records,now=new Date()){
  if(!records.length||records.length>12)return {error:'Paste one to twelve deadlines or timed events.'}
  const estimates={...prefs.estimates},seen=new Set()
  for(const e of records){
+  if(e.candidates&&!e.update&&!e.createNew)return {error:'Choose whether to update a matching task or add a separate one.'}
+  if(e.needsTime&&!e.dueTime)return {error:'Confirm one valid deadline time for “'+e.title+'”.'}
   if(!e.date)return {error:'What date should I use for “'+e.title+'”?'}
   if(e.category==='Schedule'&&(!e.start||!e.end))return {error:'When does “'+e.title+'” '+(!e.start?'start':'end')+'?'}
   if(e.date<iso(now)||e.date>shift(iso(now),60))return {error:'Choose a date within the next 60 days.'}

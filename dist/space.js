@@ -1,5 +1,5 @@
-import {issueMatches,taskKind,readNotice,prepareNotice,stageNotice,acceptNotice,freeGap} from './notice.js'
-import {analyzeNotice,modelRequest} from './judgment.js'
+import {issueMatches,duration,taskKind,readNotice,prepareNotice,stageNotice,acceptNotice,freeGap} from './notice.js'
+import {analyzeNotice,modelRequest,academicPayload,failureReason} from './judgment.js'
 import {planWeek,approveWeek} from './adaptive.js'
 import {day,store,prefs,persist} from './board.js'
 import {iso,shift,minutes,clock,extractNotice,prepareImport,findStudySlots,parseCalendar,parseEml,nextMinute} from './core.js'
@@ -8,7 +8,7 @@ import {readExport} from './intake.js'
 const views=['brief','inbox','plan','opportunities','resources','agents','sources','courses']
 const samples=[
  ['Lab change','CS 301 • Systems lab moved to tomorrow 11:15–12:15 in Lab 402. Bring your laptop.'],
- ['Deadline','CS 301 • Lab report due tomorrow at 4 PM. Include a test log.'],
+ ['Deadline','Physics project due in 4 days at 4 pm, 3 hours'],
  ['Club sprint','Python club hackathon tomorrow 16:00–17:00. Pair up with a first-time contributor.']
 ]
 export const isStudy=e=>e.tags?.includes('Study block')&&e.source==='Personal planner'
@@ -40,6 +40,7 @@ export function mountSpace(ui){
  function enter(i){
   active=true
   intro.remove()
+  document.documentElement.classList.remove('opening-workspace')
   workspace.hidden=false
   if(location.hash!=='#workspace/'+views[i])history.pushState(null,'','#workspace/'+views[i])
   window.scrollTo({top:0,behavior:'instant'})
@@ -57,6 +58,7 @@ export function mountSpace(ui){
    workspace.hidden=true
    ui.refresh()
    window.dispatchEvent(new Event('resize'))
+   document.documentElement.classList.remove('opening-workspace')
    if(hash==='#overview')window.scrollTo(0,0)
   }
  }
@@ -103,7 +105,8 @@ export function mountSpace(ui){
   const names={campus_coordinator:'Coordinator',schedule_agent:'Timetable specialist',opportunity_agent:'Opportunity specialist',academic_agent:'Academic specialist'}
   engine().trace.addEventListener('event',({detail:e})=>{
    const kind=e.kind
-   if(kind==='consent'||kind==='sly_data_filter')log('Privacy firewall',e.decision||'Context filtered')
+   if(kind==='consent'||kind==='sly_data_filter')log('Permission',e.decision||'Context filtered')
+   if(kind==='consent'&&e.peerOrigin&&e.purpose)log('Board',e.decision==='allowed'?e.peerOrigin+' · '+e.purpose+' · No calendar sent':'Declined · Nothing sent')
    if(!['workspace_action','agent','remote_fetch','model_call','tool','tool_call','remote_call'].includes(kind)||e.phase==='update')return
    const label=e.action||e.tool||names[e.agent]||e.agent||(kind.startsWith('remote')?'Opportunity Board peer':'Model')
    log(label,e.phase==='start'?'running':(e.status||'complete')+' · '+Math.round(e.durationMs||0)+' ms')
@@ -288,22 +291,24 @@ export function mountSpace(ui){
   if(proposal.error){out.textContent=proposal.error;return}
   const changes=proposal.rows.filter(r=>r.state!=='saved')
   const blocked=changes.filter(r=>r.state==='blocked')
-  out.innerHTML='<small>'+esc(trail.join(' → '))+' → Checked private calendar · '+changes.length+' session changes</small>'+
-   changes.map(r=>'<div class="proposal-row"><b>'+esc(r.step||r.title)+'</b> '+
+  const kept=proposal.rows.length-changes.length
+  const summary=changes.length+' session'+(changes.length===1?'':'s')+' to review'+(kept?' · '+kept+' unchanged':'')
+  out.innerHTML='<small>'+esc(trail.join(' → '))+' → Checked calendar locally</small><strong>'+summary+'</strong>'+
+   changes.map(r=>'<div class="proposal-row"><b>'+esc(r.step||r.title+(r.count>1?' · '+(r.index+1)+'/'+r.count:''))+'</b> '+
    (r.previous?'<s>'+esc(when(r.previous.date,r.previous.start))+'</s> → ':'')+
-   (r.start?esc(when(r.date,r.start)+'–'+r.end):'No slot')+
+   (r.start?'<span>'+esc(when(r.date,r.start)+'–'+r.end)+'</span>':'No slot')+
    (r.previous||!r.start?'<small>'+esc(r.reason)+'</small>':'')+'</div>').join('')+
    (blocked.length?'<p role="alert">'+blocked.length+' sessions won’t fit. Edit effort, deadline or study hours.</p>':
     '<div class="foot">'+action('accept-notice','Approve & save privately','solid')+action('discard-notice','Discard')+'</div>')
  }
  function drawRecords(){
   const out=$('quick-preview')
-  if(!records.length){out.textContent='No deadline or timed event found. Include a task and date, or use manual review.';return}
+  if(!records.length){out.textContent=mode+' · No deadline or timed event found. Include a task and date, or use manual review.';return}
   out.innerHTML='<small>'+esc(mode)+'</small>'+records.map((e,i)=>{
    const conflict=busy().find(x=>intersects(x,e))
    const field=(key,type,label)=>'<label>'+label+'<input data-i="'+i+'" type="'+type+'" data-field="'+key+'" value="'+esc(e[key])+'"></label>'
    return '<div class="notice-item"><b>'+esc(e.title)+'</b>'+
-    (e.update?'<small>Update deadline from '+esc(e.previous)+'</small>':e.unmatched?'<strong>No unique match. This will create a new task.</strong>':'')+
+    (e.candidates?'<label>Matching task <select data-i="'+i+'" data-field="match"><option value="">Choose an action</option>'+e.candidates.map(t=>'<option value="'+esc(t.id)+'">Update '+esc(t.date+' '+(t.dueTime||''))+'</option>').join('')+'<option value="new">Create separately</option></select></label>':e.update?'<small>Update deadline from '+esc(e.previous)+'</small>':e.unmatched?'<strong>No unique match. This will create a new task.</strong>':'')+
     (conflict?'<strong>Clash with '+esc(conflict.title)+'</strong>':'')+
     '<div class="notice-fields">'+field('date','date','Date')+
     (e.category==='Schedule'?field('start','time','Start')+field('end','time','End'):
@@ -314,6 +319,17 @@ export function mountSpace(ui){
   out.oninput=event=>{
    const {field,i}=event.target.dataset
    if(!field)return
+   if(field==='match'){
+    const record=records[i],choice=event.target.value
+    record.createNew=choice==='new'
+    record.update=record.candidates.find(t=>t.id===choice)?.id
+    if(!duration(record.detail)){
+     record.effort=store.entries.find(t=>t.id===record.update)?.effort||record.originalEffort
+     out.querySelector('[data-field=effort][data-i="'+i+'"]').value=record.effort
+    }
+    drawProposal()
+    return
+   }
    if(['start','end','date'].includes(field))event.target.closest('.notice-item')?.querySelector('strong')?.remove()
    records[i][field]=field==='effort'?event.target.valueAsNumber:field==='remember'?event.target.checked:event.target.value
    drawProposal()
@@ -323,18 +339,22 @@ export function mountSpace(ui){
  async function useModel(){
   const agent=engine()
   if(!agent?.byokKey||agent.byokKey==='demo'||!agent.modelOverride)return $('ai-pill')?.click()
-  if($('quick-preview').dataset.plain!=='true'||draft.includes(agent.byokKey)||!draft.trim()||draft.length>6000||records.some(r=>r.category==='Schedule'))return toast('Select only academic work, up to 6,000 characters. Remove credentials.')
+  const payload=academicPayload(draft)
+  if($('quick-preview').dataset.plain!=='true'||draft.includes(agent.byokKey)||!payload)return toast('Select only academic work, up to 6,000 characters. Remove credentials.')
   const base=agent.userRouter.baseUrl
-  if(!confirm('Send only the pasted notice to '+new URL(base).host+' for estimates and steps? Remove private information first. Up to three model requests.'))return
+  const host=new URL(base).host
+  if(!confirm('Send this academic text to '+host+' for estimates and steps? Your saved calendar stays here. Remove private details first. Up to three requests.\n\n'+payload))return
   const token=++generation
   controller?.abort()
   controller=new AbortController()
   const out=$('quick-preview'),calls=[]
+  log('Model request','Academic notice to '+host+' · Saved calendar excluded')
   proposal=null
   out.innerHTML='Reading tasks… '+action('cancel-ai','Cancel')
   $('notice-ai').disabled=true
   try{
-   const result=await analyzeNotice(draft,modelRequest({base,key:agent.byokKey,model:agent.modelOverride}),new Date(),event=>{
+   const result=await analyzeNotice(payload,modelRequest({base,key:agent.byokKey,model:agent.modelOverride}),new Date(),event=>{
+    if(token!==generation||!out.isConnected)return
     if(event.tool||event.repair){
      calls.push(event.tool||'Retry invalid result')
      out.innerHTML=esc(calls.join(' → '))+' '+action('cancel-ai','Cancel')
@@ -342,12 +362,12 @@ export function mountSpace(ui){
     }
    },AbortSignal.any([controller.signal,AbortSignal.timeout(45000)]))
    if(token!==generation||!out.isConnected)return
-   mode='AI · '+agent.modelOverride+' · 45 min sessions, rounded up'
+   mode='AI · '+agent.modelOverride+' · Notice sent to '+host+' · 45 min sessions, rounded up'
    records=prepareNotice(store,result,prefs)
    trail=calls
-  }catch{
+  }catch(error){
    if(token!==generation||!out.isConnected)return
-   mode='Model stopped or unavailable · Local planner (non-AI)'
+   mode=failureReason(error)+' · Local planner (non-AI) · Request attempted to '+host
    records=prepareNotice(store,readNotice(draft),prefs)
    trail=['Local extraction','Estimated effort']
   }
@@ -355,6 +375,8 @@ export function mountSpace(ui){
  }
  async function preview(name=''){
   const token=++generation,start=performance.now()
+  if($('notice-ai'))$('notice-ai').hidden=true
+  if($('quick-preview'))$('quick-preview').dataset.plain='false'
   controller?.abort()
   records=[]
   proposal=null
@@ -371,9 +393,10 @@ export function mountSpace(ui){
    $('notice-ai').disabled=false
    if(plain&&draft.trim()){
     records=prepareNotice(store,readNotice(draft),prefs)
-    mode='Local planner (non-AI) · 45 min sessions, rounded up'
-    trail=['Read '+records.length+' items','Estimated effort']
-    $('notice-ai').hidden=draft.length>6000||!engine()?.byokKey||records.some(r=>r.category==='Schedule')
+    mode='Local planner (non-AI) · Nothing sent · 45 min sessions, rounded up'
+    trail=['Read '+records.length+(records.length===1?' item':' items')]
+    if(records.some(r=>r.category==='Academic'))trail.push('Estimated effort')
+    $('notice-ai').hidden=!academicPayload(draft)||!engine()?.byokKey
     $('quick-review').disabled=!items.length
     drawRecords()
     return
@@ -386,13 +409,14 @@ export function mountSpace(ui){
   if(token===generation&&out.isConnected)$('quick-review').disabled=!items.length
  }
  function dropzone(){
-  const html='<section class="relay-drop"><div class="between"><b>Plan from a notice</b><small>Private by default</small></div><textarea id="quick-text" aria-label="Paste a campus notice" maxlength="12000" rows="2" placeholder="Try “Physics project due tomorrow at 4 pm, 3 hours”"></textarea><button type="button" class="line" id="notice-ai" hidden>Estimate with my model</button><div class="foot">'+samples.map(([s],i)=>action('sample:'+i,s,'puck')).join('')+'</div><div id="quick-preview" aria-live="polite"></div><div class="foot"><button class="line" id="quick-review" disabled>Manual review</button><label class="line">Choose file<input class="sr-file" id="quick-file" type="file" accept=".ics,.json,.eml"></label></div></section>'
+  const html='<section class="relay-drop"><div class="between"><b>Plan from a notice</b><small>Private by default</small></div><textarea id="quick-text" aria-label="Paste a campus notice" maxlength="12000" rows="2" placeholder="Paste a deadline, class change or assignment here…"></textarea><button type="button" class="line" id="notice-ai" hidden>Estimate with my model</button><div class="foot notice-samples"><span>Try an example</span>'+samples.map(([s],i)=>action('sample:'+i,s,'puck')).join('')+'</div><div id="quick-preview" aria-live="polite"></div><details class="notice-tools"><summary>Import a file, review manually or try a demo</summary><div class="foot"><button class="line" id="quick-review" disabled>Manual review</button><label class="line">Choose file<input class="sr-file" id="quick-file" type="file" accept=".ics,.json,.eml"></label></div></details></section>'
   if(ui.current()===0)screen.querySelector('.masthead').insertAdjacentHTML('afterend',html)
   else put(html)
   const field=$('quick-text'),box=field.closest('section')
+  if(ui.current()!==0)box.querySelector('.notice-tools summary').textContent='Import a file or review manually'
   $('notice-ai').onclick=useModel
   field.onfocus=()=>{
-   if($('quick-preview').dataset.plain==='true'&&draft.trim()&&draft.length<=6000&&engine()?.byokKey&&!records.some(r=>r.category==='Schedule'))$('notice-ai').hidden=false
+   if($('quick-preview').dataset.plain==='true'&&academicPayload(draft)&&engine()?.byokKey)$('notice-ai').hidden=false
   }
   field.value=draft
   field.oninput=()=>{draft=field.value;preview()}
@@ -431,7 +455,7 @@ export function mountSpace(ui){
   if(!list)return
   issues=issueMatches(issues,prefs.interests)
   suggestions=issues.map(()=>freeGap(store,prefs))
-  list.innerHTML=issues.map((r,i)=>{
+  list.innerHTML=(issues.length?'<p class="data-receipt">CampusRelay’s board searched public issues using the approved filters. Your free time was checked here.</p>':'')+issues.map((r,i)=>{
    const g=suggestions[i]
    return '<article><a target="_blank" rel="noopener noreferrer" href="'+esc(r.url)+'">'+esc(r.title)+' ↗</a><small>'+esc(r.fit)+' · '+esc(g?g.date+' · '+g.start+'–'+g.end:'No free slot this week')+'</small>'+(g?action('stage:'+i,'Stage 45m Sprint'):'')+'</article>'
   }).join('')
@@ -526,7 +550,14 @@ export function mountSpace(ui){
    details.ontoggle=()=>{if(details.isConnected)expanded=details.open}
    details.innerHTML='<summary>Schedule, inbox & tools</summary>'
    cover.before(details)
-   if(!store.entries.length)$('quick-text').closest('section').append(cover.querySelector('[data-do=loadDemo]'))
+   if(!store.entries.length){
+    const heading=screen.querySelector('.masthead h1')
+    heading.textContent='Paste a notice'
+    heading.closest('header').classList.add('first-notice')
+    const drop=$('quick-text').closest('section')
+    drop.querySelector('.between b').textContent='Review before saving'
+    drop.querySelector('.notice-tools .foot').append(cover.querySelector('[data-do=loadDemo]'))
+   }else screen.querySelector('.notice-tools summary').textContent='Import a file or review manually'
    details.append(cover,...screen.querySelectorAll('.focusModeBar,.workspace'))
   }
   if(i===0||i===2){
@@ -574,6 +605,7 @@ export function mountSpace(ui){
     const before=snapshot()
     if(!proposal||!acceptNotice(store,prefs,proposal)){drawProposal();toast('Plan changed. Review again.');break}
     remember(before)
+    log('Approved','Local plan only · No external calendar write')
     draft='';items=[];generation++;postpone='';declinedVersion=-1
     engine()?.trace.note('consent',{action:'notice_plan',decision:'approved'})
     const ok=persist()
