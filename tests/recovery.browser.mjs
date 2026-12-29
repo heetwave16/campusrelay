@@ -51,6 +51,11 @@ try{
   await p.locator('.notice-item').first().waitFor()
   assert.equal(await p.isVisible('#notice-ai'),false)
   assert.equal(requests.length,0)
+  await paste('Quiz due tomorrow, call mom at 10 am')
+  await p.locator('.notice-item').first().waitFor()
+  assert.equal(await p.inputValue('[data-field=dueTime]'),'')
+  assert.equal(await p.isVisible('#notice-ai'),false)
+  assert.equal(requests.length,0)
   await paste('Physics project due in 4 days, 90 min')
   for(const [kind,reason] of [[401,'Key rejected'],[403,'Key rejected'],[429,'Rate limit'],['timeout','timed out'],['offline','Offline'],['malformed','Could not verify'],['tool','Could not verify'],['cancel','Cancelled']]){
    const start=requests.length

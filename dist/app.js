@@ -72,7 +72,7 @@ function planner(compact=false){
  const days=Array.from({length:7},(_,i)=>shift(date,-((new Date(date+'T12:00').getDay()+6)%7)+i))
  const list=visible().filter(e=>store.plan.includes(e.id)&&e.date===date&&!e.done).sort((a,b)=>a.start.localeCompare(b.start))
  const controls=`<div class="weekNav">${btn('today','Today')}<button class="iconbtn" data-do="week" data-id="-7" aria-label="Previous week">${icon(8)}</button><button class="iconbtn" data-do="week" data-id="7" aria-label="Next week">${icon(9)}</button></div>`
- const week=days.map(d=>`<button data-do="day" data-id="${d}" aria-pressed="${date===d}" aria-label="${dateText(d,{weekday:'long',day:'numeric',month:'long'})}" class="${date===d?'active':''}">${dateText(d,{weekday:'short'})}<b>${Number(d.slice(-2))}</b></button>`).join('')
+ const week=days.map(d=>`<button data-do="day" data-id="${d}" aria-pressed="${date===d}" aria-label="${dateText(d,{weekday:'short',day:'numeric',month:'long'})}" class="${date===d?'active':''}">${dateText(d,{weekday:'short'})} <b>${Number(d.slice(-2))}</b></button>`).join('')
  const agenda=compact?compactAgendaRows(list,date):(list.length?rows(list,'',true):`<div class="free">${icon(10)}No plans for ${date===day?'today':dateText(date)}</div>`)
  return panel(dateText(date,{month:'long',year:'numeric'}),`<div class="days">${week}</div>${agenda}<div class="foot schedule"><button class="soft" data-do="schedule" data-id="${date}">${icon(11)} Schedule an item</button>${store.plan.length?btn('export','Export calendar'):''}</div>`,controls)
 }

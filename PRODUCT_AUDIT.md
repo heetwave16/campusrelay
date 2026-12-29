@@ -1,6 +1,6 @@
-# CampusRelay feature audit · 28 December 2026
+# CampusRelay feature audit · 29 December 2026
 
-The strongest demo is one three-hour project interrupted by a lab. The student can see the one session that moves, the three that stay, the private information boundary and a reversible decision. The central risk is whether the model adds useful judgment. See [test evidence](VERIFICATION.md).
+The strongest demo is one three-hour project interrupted by a lab. The student can see the one session that moves, the three that stay, the private information boundary and a reversible decision. The central risk is whether the model adds useful judgment. See [current evidence](RELEASE_REPORT.md).
 
 | Feature | Verdict | Evidence and limits |
 | --- | --- | --- |
@@ -13,7 +13,8 @@ The strongest demo is one three-hour project interrupted by a lab. The student c
 | Approval and undo | Working | FIXTURE · One approval per proposed change set. Decline does nothing. The last undo expires after a new edit or reload. A separate board search requires separate consent. |
 | Data boundary | Partial | FIXTURE · Saved calendar details absent in inspected model and peer requests. A mixed appointment paste previously passed through. The notice UI now blocks detected mixed content and previews outbound text. Review personal details in free text. The filter cannot recognize every private phrase. |
 | Two-origin public lookup | Working | LIVE · The team's board retrieved public issues with a Node transport adapter in the local browser test. No independent club is involved. |
-| Club publication | Partial | NOT RUN · No starter kit or independent publisher. Keep out of the demo. |
+| Independent search | Working | LIVE · Deadline Desk returned two matching public listings in Chromium after consent. Both carried freshness warnings. FIXTURE · Local calendar, save and undo. |
+| Club publication | Partial | NOT RUN · No starter kit or independent college club deployment. Keep out of the demo. |
 | Demo data | Fake | FIXTURE · The optional scenario contains seven invented records. Scripted model replies and sample issues are test data. |
 | Inbox, imports and export | Working | FIXTURE · Review and local save, calendar downloads, re-import checks. Calendar export does not synchronize a remote account. |
 | Account and MCP integrations | Partial | FIXTURE · Adapters and consent paths only. NOT RUN · Authenticated account pulls and independent MCP deployment. |

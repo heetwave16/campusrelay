@@ -10,11 +10,15 @@ A three-hour project lands in the class chat. You find four gaps for it. Then th
 
 Paste a notice and check the deadline and estimated work. CampusRelay drafts study sessions around saved commitments. If the date is unclear, you can correct it before saving. When a new class interrupts a session, you see the old time, the proposed replacement, why it moved and how many sessions stayed put. Approve the changes together or discard them. Undo is available for the last change in the current session.
 
-Have a spare 45 minutes? Allow a single search on our [Opportunity Board](https://heetwave16.github.io/campusrelay/). It can suggest an open public issue to investigate. The [workspace](https://campusrelay-alpha.vercel.app/) finds the time locally. Starting a session makes no claim on the issue.
+Have a spare 45 minutes? With permission, [Deadline Desk](https://deadline-desk-agent.pages.dev/) can return public hackathons. CampusRelay checks the listing age and your availability locally. A student can reserve a slot to check the organizer’s rules before the closing day. The student decides whether to enter.
+
+For open source, allow a single search on our [Opportunity Board](https://heetwave16.github.io/campusrelay/). It can suggest an open public issue to investigate. The [workspace](https://campusrelay-alpha.vercel.app/) finds the time locally. Starting a session makes no claim on the issue.
 
 ## How the sites cooperate
 
-Both sites publish a manifest, a network description and a browser runtime following the [Open Agentic Web MVP profile](https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/worldwide_agentic_web_mvp_spec.md). The workspace resolves the board through a declared link and a closed list of allowed origins. After approval it calls the board’s read-only search_board action across origins. The direct search sends a language and issue label. The board queries the public issue index. The workspace ranks results and checks the calendar locally. I maintain both sites.
+The workspace and my Opportunity Board publish a manifest, a network description and a browser runtime following the [Open Agentic Web MVP profile](https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/worldwide_agentic_web_mvp_spec.md). The workspace resolves the board through a declared link and a closed list of allowed origins. After approval it calls the board’s read-only search_board action across origins. The direct search sends a language and issue label. The board queries the public issue index. The workspace ranks results and checks the calendar locally. I maintain both sites.
+
+Deadline Desk is independently published. After consent, CampusRelay checks its manifest, verifies the read-only `find_calls` action and requests English-language hackathons. The peer sees only the two search filters and normal connection information. The workspace ignores paid, expired and unsupported links. It labels stale data and keeps the calendar local.
 
 ## Judgment and privacy
 
@@ -27,7 +31,7 @@ During the challenge I expanded a one-block planner into a workload review, chan
 ## Evidence and limits
 
 - **FIXTURE** — The local browser flow and scripted model tests passed with synthetic notices. English phrasing and renamed assignments can still require manual correction.
-- **LIVE** — Our board returned real public issues in a local two-site test using Node for the public request. Availability can change.
+- **LIVE** — A local Chromium session contacted Deadline Desk directly. Two public listings passed local filtering. Both showed freshness warnings. Availability can change.
 - **NOT RUN** — Authenticated Gemini evaluation, independent club deployment and measured student outcomes. No adoption or time-saving figures are claimed.
 
 [Notice review](submission/Notice-review.png) · [Clash repair](submission/Clash-repair.png)

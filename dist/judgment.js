@@ -18,6 +18,7 @@ const concise=x=>typeof x==='string'&&!/(?:https?:|www\.|javascript:|ignore (?:a
 export function academicPayload(text,now=new Date()){
  const source=scrub(text).trim()
  if(!source||source.length>6000||/BEGIN:(?:VEVENT|VCALENDAR)|^Subject:|^\s*[\[{]|\b(?:dentist|doctor|appointment|meeting|therapy|clinic|calendar|private|password|bearer|api[_ -]?key)\b|@/im.test(source))return ''
+ if(/\b(?:call|meet|pick up|pick-up|remind me|ignore (?:all|previous)|disregard|reveal|export my|send my)\b|(?:AIza[\w-]{25,}|gsk_[\w-]{16,}|sk-[\w-]{16,})|<[^>]+>/i.test(source))return ''
  const rows=readNotice(source,now)
  if(!rows.length||rows.length>12||rows.some(r=>r.category!=='Academic'||!r.title))return ''
  const normalized=s=>s.replace(/\band\b/ig,'').replace(/[\s;,.]+/g,'')

@@ -6,12 +6,13 @@
 
 ## Project gates
 
-- [x] FIXTURE — Build, preflight, 118 tests, desktop and mobile Chromium, scripted checks on both local origins.
-- [x] LIVE — Public issue retrieval via the local board using Node for public transport.
+- [x] FIXTURE — Build, preflight, 125 tests, desktop and mobile Chromium, scripted checks on both local origins.
+- [x] LIVE — Independent Deadline Desk search in Chromium at 375 and 1440 px. Both returned listings carried stale warnings. FIXTURE — Decline, local scheduling, approval and undo verified with synthetic plans.
+- [x] FIXTURE — Automated accessibility scans on seven views at both widths. Manual assistive technology checks remain open.
 - [ ] NOT RUN — Run all 18 synthetic notices three times with GEMINI_API_KEY. Report answered cases, all-three results, latency and token-cost estimates. Inspect reasoning quality and every failure. Retest real provider behavior after fixes.
-- [ ] NOT RUN — Keep the independent club kit out until model and reliability gates pass. Drop it on 4 January 2027 if unproven. Both current sites have the same owner.
+- [ ] NOT RUN — Keep the optional club kit out until model and reliability gates pass. Drop it on 4 January 2027 if unproven. Our GitHub board and workspace have the same owner. Deadline Desk is a separate publisher.
 - [ ] NOT RUN — Freeze by 6 January 2027. Record the approved commit and review changes with Heet. Release only with permission. No merge to main is authorized.
-- [ ] NOT RUN — Public release candidate. An earlier LIVE check read both production file sets but the browser tunnel failed. Repeat the official check on both public sites after release. Verify permissions, model selection, notice review, board, undo and keyboard navigation in a clean profile. Confirm the board works without the local test adapter.
+- [ ] NOT RUN — Public release candidate. An earlier LIVE check read both production file sets but the browser tunnel failed. Repeat the official check on both public sites after release. Verify permissions, model selection, notice review, board, undo and keyboard navigation in a clean profile. Confirm both searches in the deployed browser without test adapters. Recheck any stale listing against the organizer’s site.
 
 ## Entrant and submission requirements
 

@@ -8,6 +8,7 @@
   },
   "scripts": {
     "start": "node server.mjs",
+    "eval:live": "node tools/model-eval.mjs --auto",
     "test": "node --test tests/*.test.mjs",
     "build": "sh rebuild.sh && python3 package.py",
     "build:vercel": "PEER_URL=https://heetwave16.github.io/campusrelay/opportunity_board sh rebuild.sh"

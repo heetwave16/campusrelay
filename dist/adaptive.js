@@ -12,9 +12,11 @@ export function studyWindow(prefs={}){
  return ['09:00','20:00']
 }
 
+export const devpostLink=url=>typeof url==='string'&&/^https:\/\/[a-z0-9][a-z0-9-]{0,62}\.devpost\.com\/$/.test(url)
+
 export function isIssueSprint(entry){
  return !entry.shared&&entry.source==='Personal planner'&&Array.isArray(entry.tags)&&entry.tags.includes('Study block')&&
-  /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/[1-9]\d*$/.test(entry.url)&&
+  (devpostLink(entry.url)||/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/[1-9]\d*$/.test(entry.url))&&
   /^\d{4}-\d{2}-\d{2}$/.test(entry.sprintUntil)&&entry.start&&entry.end&&minutes(entry.end)-minutes(entry.start)===45
 }
 

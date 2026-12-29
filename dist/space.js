@@ -1,6 +1,6 @@
 import {issueMatches,duration,taskKind,readNotice,prepareNotice,stageNotice,acceptNotice,freeGap} from './notice.js'
 import {planNotice,noticeTimeout,noticeBreaker,modelRequest,academicPayload,failureReason} from './judgment.js'
-import {planWeek,approveWeek} from './adaptive.js'
+import {planWeek,approveWeek,devpostLink} from './adaptive.js'
 import {day,store,prefs,persist} from './board.js'
 import {iso,shift,minutes,clock,extractNotice,prepareImport,findStudySlots,parseCalendar,parseEml,nextMinute} from './core.js'
 import {readExport} from './intake.js'
@@ -176,7 +176,7 @@ export function mountSpace(ui){
 
  function card(){
   const p=pending.item
-  return '<article class="ghost-card"><small>PROPOSED · '+esc(p.date)+(p.shared?' · Shared with AI':' · Private')+'</small><strong>'+esc(p.title)+'</strong><p>'+esc(p.previousSlot?p.previousSlot.date+' '+p.previousSlot.start+' → ':'')+esc(p.start?p.start+' – '+p.end:'Asynchronous')+'</p>'+(p.sprintUntil?'<p>Keep the issue link and suggest replacement times through '+esc(p.sprintUntil)+'.</p>':'')+'<div class="foot">'+action('yes','Approve & Apply ✓','solid')+action('no','Decline ✕')+'</div></article>'
+  return '<article class="ghost-card"><small>PROPOSED · '+esc(p.date)+(p.shared?' · Shared with AI':' · Private')+'</small><strong>'+esc(p.title)+'</strong><p>'+esc(p.previousSlot?p.previousSlot.date+' '+p.previousSlot.start+' → ':'')+esc(p.start?p.start+' – '+p.end:'Asynchronous')+'</p>'+(p.sprintUntil?'<p>Keep the opportunity link and suggest replacement times through '+esc(p.sprintUntil)+'.</p>':'')+'<div class="foot">'+action('yes','Approve & Apply ✓','solid')+action('no','Decline ✕')+'</div></article>'
  }
  function decide(ok){
   if(!pending)return
@@ -227,13 +227,14 @@ export function mountSpace(ui){
   if(await propose({...e,...slot,previousSlot:{date:e.date,start:e.start}},'resolve_schedule_conflict'))
    commit('resolve_schedule_conflict',()=>{Object.assign(e,slot);return true})
  }
- async function sprint(title,slot,url=''){
+ async function sprint(title,slot,url='',until=''){
   if(url&&JSON.stringify(slot)!==JSON.stringify(freeGap(store,prefs))){showIssues();return toast('Gap changed. Review the new time.')}
   if(!slot||!future(slot.date,slot.start))return toast('No available slot. Check your plan for a new gap.')
   const entry={...slot,title:('Study · '+title).slice(0,180),category:'Schedule',source:'Personal planner',detail:'',tags:['Study block']}
   if(url){
-   if(busy().some(e=>e.url===url&&e.sprintUntil))return toast('This issue already has a session in My plan.')
-   Object.assign(entry,{url,sprintUntil:shift(day,6),detail:'Open the issue on GitHub to check its current status.'})
+   if(until&&(!devpostLink(url)||slot.date>until))return toast('That review window has closed. Search again.')
+   if(busy().some(e=>e.url===url&&e.sprintUntil))return toast('This opportunity already has a session in My plan.')
+   Object.assign(entry,{url,sprintUntil:until||shift(day,6),detail:until?'Check the organizer’s rules, eligibility and deadline before entering.':'Open the issue on GitHub to check its current status.'})
   }
   if(await propose(entry,'lock_study_block'))commit('lock_study_block',()=>{
    const r=store.add(entry)
@@ -384,8 +385,13 @@ export function mountSpace(ui){
     const record=records[i],choice=event.target.value
     record.createNew=choice==='new'
     record.update=record.candidates.find(t=>t.id===choice)?.id
+    const original=store.entries.find(t=>t.id===record.update)
+    if(!record.originalTime&&!record.needsTime&&!touched.has('dueTime')){
+     record.dueTime=original?.dueTime||''
+     out.querySelector('[data-field=dueTime][data-i="'+i+'"]').value=record.dueTime
+    }
     if(!duration(record.detail)){
-     record.effort=store.entries.find(t=>t.id===record.update)?.effort||record.originalEffort
+     record.effort=original?.effort||record.originalEffort
      out.querySelector('[data-field=effort][data-i="'+i+'"]').value=record.effort
     }
     drawProposal()
@@ -454,7 +460,8 @@ export function mountSpace(ui){
   const next=prepareNotice(store,response.records,prefs)
   // The provider never receives local field edits. Preserve them in the review.
   for(const [i,keys] of edited){
-   if(next[i]?.title!==records[i]?.title)continue
+   if(!next[i]||next[i].title!==records[i]?.title)continue
+   if(keys.has('match')&&!next[i].originalTime&&!next[i].needsTime)next[i].dueTime=records[i].dueTime
    for(const key of keys)if(key!=='match')next[i][key]=records[i][key]
   }
   records=next
@@ -492,7 +499,9 @@ export function mountSpace(ui){
     mode='Local planner (non-AI) · '+(recovery?'Draft restored, no automatic resend':'Nothing sent')+' · 45 min sessions, rounded up'
     trail=['Read '+records.length+(records.length===1?' item':' items')]
     if(records.some(r=>r.category==='Academic'))trail.push('Estimated effort')
-    $('notice-ai').hidden=!academicPayload(draft)||!engine()?.byokKey
+    const eligible=academicPayload(draft)
+    $('notice-ai').hidden=!eligible||!engine()?.byokKey
+    if(!eligible&&records.length&&engine()?.byokKey)mode+=' · To use your model, paste just the academic task without other reminders or instructions.'
     $('quick-review').disabled=!items.length
     drawRecords()
     return
@@ -541,7 +550,40 @@ export function mountSpace(ui){
   }
   preview()
  }
+ let looking=false,boardMessage=''
+ async function contests(){
+  if(looking||$('lookup-board')?.disabled)return
+  const list=$('issue-list')
+  if(!list)return
+  looking=true
+  issues=[]
+  boardMessage='Waiting for permission to contact Deadline Desk…'
+  showIssues()
+  try{
+   const {findContests}=await import('./contests.js')
+   const agent=engine()
+   if(!list.isConnected)return
+   if(!agent)throw Error('Agent unavailable')
+   const matches=await findContests(agent.top.manifest,message=>{
+    const allow=confirm(message)
+    if(allow)list.textContent='Checking public hackathons on Deadline Desk…'
+    return allow
+   },agent.trace)
+   if(!list.isConnected)return
+   issues=matches||[]
+   boardMessage=matches===null?'Declined. No board request sent.':'No matching free Devpost hackathons returned. Try the GitHub board.'
+   if(matches)log('Deadline Desk','Read public hackathons · Calendar checked locally')
+  }catch(error){
+   boardMessage=error.message==='HTTP 429'?'Deadline Desk is rate limited. Try again later.':'Deadline Desk unavailable or its response could not be verified. Your plan is unchanged.'
+   log('Deadline Desk','Search unavailable · No plan changes')
+  }finally{
+   looking=false
+   if(list.isConnected)showIssues()
+  }
+ }
  async function scout(){
+  if(looking)return
+  boardMessage=''
   const btn=$('lookup-board')
   const select=$('board-language')
   if(select&&select.value==='Any'){
@@ -555,18 +597,27 @@ export function mountSpace(ui){
   await btn.onclick()
   if($('issue-list'))showIssues()
  }
- document.addEventListener('relay-issues',e=>{issues=e.detail;showIssues()})
+ document.addEventListener('relay-issues',e=>{if(!looking){boardMessage='';issues=e.detail;showIssues()}})
  let suggestions=[]
  function showIssues(){
   const list=$('issue-list')
   if(!list)return
+  if(issues[0]?.until){
+   const gap=freeGap(store,prefs)
+   suggestions=issues.map(c=>gap&&gap.date<=c.until?gap:null)
+   list.innerHTML='<p class="data-receipt">Deadline Desk · Free English-language hackathons on Devpost. Review the organizer’s rules and deadline before entering. Times use your device time zone.</p>'+issues.map((c,i)=>{
+    const g=suggestions[i]
+    return '<article><a target="_blank" rel="noopener noreferrer" href="'+esc(c.url)+'">'+esc(c.title)+' ↗</a><small>Listed deadline · '+esc(new Date(c.deadline).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}))+'</small><small>'+(c.stale?'May be outdated · ':'')+'Last checked '+esc(c.checked)+'</small><small>'+esc(g?g.date+' · '+g.start+'–'+g.end:'No 45-minute gap before the closing day this week')+'</small>'+(g?action('stage:'+i,'Review rules for 45 min'):'')+'</article>'
+   }).join('')
+   return
+  }
   issues=issueMatches(issues,prefs.interests)
   suggestions=issues.map(()=>freeGap(store,prefs))
   list.innerHTML=(issues.length?'<p class="data-receipt">CampusRelay’s board searched public issues using the approved filters. Your free time was checked here.</p>':'')+issues.map((r,i)=>{
    const g=suggestions[i]
    return '<article><a target="_blank" rel="noopener noreferrer" href="'+esc(r.url)+'">'+esc(r.title)+' ↗</a><small>'+esc(r.fit)+' · '+esc(g?g.date+' · '+g.start+'–'+g.end:'No free slot this week')+'</small>'+(g?action('stage:'+i,'Stage 45m Sprint'):'')+'</article>'
   }).join('')
-  if(!issues.length)list.textContent=$('board-output')?.textContent||''
+  if(!issues.length)list.textContent=boardMessage||$('board-output')?.textContent||''
  }
  // A local schedule is always available, including before a provider connects.
  let week=[],postpone='',declinedVersion=-1
@@ -605,7 +656,7 @@ export function mountSpace(ui){
      (old?'<s>'+esc(when(old.date,old.start))+'</s>':'')+
      (r.start?'<b>'+esc(when(r.date,r.start)+'–'+r.end)+'</b>':'')+'</div>'+
      '<div><strong>'+esc(r.title)+(r.count>1?' · '+(r.index+1)+'/'+r.count:'')+'</strong><p>'+esc(r.step)+' '+(r.issue?'Flexible through ':'Due ')+esc(when(r.due,r.exact?r.cutoff:'').trim())+' · '+esc(r.reason)+'</p></div><div class="foot">'+
-     (r.issue?'<a class="jump" href="'+esc(r.issue)+'" target="_blank" rel="noopener noreferrer">Open issue ↗</a>':'')+
+     (r.issue?'<a class="jump" href="'+esc(r.issue)+'" target="_blank" rel="noopener noreferrer"> '+(devpostLink(r.issue)?'Open hackathon':'Open issue')+' ↗</a>':'')+
      (r.state==='saved'?action('later:'+r.blockId,'Can’t make it'):'')+
      (r.blockId?action('complete:'+r.blockId,'Mark complete'):r.state==='blocked'?action('review-task:'+r.taskId,'Review deadline'):'')+'</div></article>'
   }
@@ -618,7 +669,7 @@ export function mountSpace(ui){
   }else if(!blocked.length)html+='<footer><p>Miss a session or add a clash and a new time will appear here.</p>'+action('plan-export','Export calendar')+'</footer>'
   if(postpone)html+='<div class="foot keep-original">'+action('keep-week','Keep original time')+'</div>'
   const gap=!pendingRows.length&&!blocked.length&&freeGap(store,prefs)
-  if(gap&&$('lookup-board'))html+='<footer><p>'+esc(when(gap.date,gap.start)+'–'+gap.end)+' is free. Try a first issue for 45 minutes?</p>'+action('gap-board','Find a good first issue','solid')+'</footer>'
+  if(gap&&$('lookup-board'))html+='<footer><p>'+esc(when(gap.date,gap.start)+'–'+gap.end)+' is free. Choose a 45-minute activity.</p>'+action('gap-board','Find a good first issue','solid')+action('gap-contest','Find a hackathon')+'</footer>'
   add(panel,html)
   if(moved.length)pulse(panel)
   log('Local planner',pendingRows.length+' proposed · '+Math.ceil(performance.now()-started)+' ms')
@@ -682,7 +733,7 @@ export function mountSpace(ui){
    }
   }
   if(i===3){
-   put('<section class="relay-scout"><small>PUBLIC BOARD / LOCAL SCHEDULE</small><h2>Find a project that fits.</h2><div class="foot">'+action('scout','✦ Scout Live GitHub Issues for My Free Gaps','solid')+action('prefs','Interests','line')+prefs.interests.map(s=>action('prefs',s,'puck')).join('')+'</div><div id="issue-list"></div></section>')
+   put('<section class="relay-scout"><small>PUBLIC BOARD / LOCAL SCHEDULE</small><h2>Find a project that fits.</h2><div class="foot">'+action('scout','Find GitHub issues','solid')+action('contest','Find a hackathon')+action('prefs','Interests','line')+prefs.interests.map(s=>action('prefs',s,'puck')).join('')+'</div><div id="issue-list" aria-live="polite"></div></section>')
    showIssues()
   }
   if(pending&&i!==2)screen.insertAdjacentHTML('afterbegin',card())
@@ -739,6 +790,8 @@ export function mountSpace(ui){
     },button)
     break
    }
+   case 'gap-contest':navigate(3);await contests();break
+   case 'contest':await contests();break
    case 'gap-board':navigate(3);await scout();break
    case 'prefs':document.querySelector('.rail [data-do=settings]').click();break
    case 'approve-week':await serializePlan(()=>{if(button.isConnected)approve()},button);break
@@ -757,7 +810,7 @@ export function mountSpace(ui){
     updateWeek(true);break
    case 'restore-week':declinedVersion=-1;updateWeek(true);break
    case 'scout':await scout();break
-   case 'stage':await sprint(issues[id].title,suggestions[id],issues[id].url);break
+   case 'stage':if(issues[id])await sprint((issues[id].until?'Review rules · ':'')+issues[id].title,suggestions[id],issues[id].url,issues[id].until);break
    case 'resolve':await resolveClash(id);break
    case 'yes':case 'no':decide(type==='yes');break
    case 'timer':{

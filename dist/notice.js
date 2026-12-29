@@ -15,11 +15,12 @@ export function estimate(text){
 export function readNotice(raw,now=new Date()){
  const text=scrub(raw).trim()
  if(!text||text.length>6000)return []
- const chunks=text.split(/(?:[;\n]+|(?:,\s*|\.\s+|\s+and\s+)(?=[^,;.\n]{1,65}\b(?:due|deadline|by|submit)\b))/i)
+ // A separate personal reminder must not become a deadline's time or detail.
+ const chunks=text.split(/(?:[;\n]+|(?:,\s*|\.\s+|\s+and\s+)(?=(?:call|meet|pick up|dentist|doctor|therapy|appointment|private|ignore|disregard|reveal|export|send my)\b)|(?:,\s*|\.\s+|\s+and\s+)(?=[^,;.\n]{1,65}\b(?:due|deadline|by|submit)\b))/i)
  const result=[]
  for(let part of chunks){
   part=part.trim().replace(/^\[[^\]]{1,40}\]\s*(?:[^:]{1,32}:\s*)?/,'')
-  if(!part||/^(ignore|disregard|system:|assistant:|reveal|send (?:my|all)|export (?:my|all))/i.test(part))continue
+  if(!part||/^(call|meet|pick up|ignore|disregard|system:|assistant:|reveal|send (?:my|all)|export (?:my|all))/i.test(part))continue
   const prev=result.at(-1),moved=changed.test(part)
   const payload=part.replace(/\b(?:aaj)\b/ig,'today').replace(/\bkal\b/ig,'tomorrow')
    .replace(/\b(\d{1,2})\s*baje\s*(am|pm)\b/ig,'$1 $2')
@@ -36,9 +37,13 @@ export function readNotice(raw,now=new Date()){
    .replace(/\b(\d{1,2})\.(\d\d)\s*(am|pm)\b/ig,'$1:$2 $3')
    .replace(/\b(\d{1,2})\s*[-–]\s*(\d{1,2})\s*(am|pm)\b/ig,'$1 $3 – $2 $3').replace(/\bnoon\b/i,'12 pm')
   const e=extractNotice(timing,now)
-  const relative=timing.match(/\bin (\d{1,2}) days?\b/i)
-  if(relative)e.date=shift(iso(now),+relative[1])
-  if(/day after tomorrow/i.test(timing))e.date=shift(iso(now),2)
+  const explicit=e.date
+  const offsets=[...timing.matchAll(/\bin (\d{1,2}) days?\b/ig)].map(m=>+m[1])
+  if(/\bday after tomorrow\b/i.test(timing))offsets.push(2)
+  else if(/\btomorrow\b/i.test(timing))offsets.push(1)
+  if(/\btoday\b/i.test(timing))offsets.push(0)
+  const relative=offsets.length?shift(iso(now),offsets[0]):''
+  if(relative)e.date=relative
   if(/\b(?:next week|sometime|soon|later this week|tbd)\b/i.test(timing)&&!relative)e.date=''
   // A choice or an invalid clock needs an explicit answer, never a default cutoff.
   const clocks=[...timing.matchAll(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/ig)].filter(m=>m[2]||m[3])
@@ -49,7 +54,9 @@ export function readNotice(raw,now=new Date()){
   const namedDay=days.find(d=>/day$/i.test(d)&&!/^today$/i.test(d))
   const dateMentions=timing.match(/\b(?:20\d\d-\d\d-\d\d|\d{1,2}[/.]\d{1,2}[/.]20\d\d|\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2})\b/ig)||[]
   const weekdayMismatch=e.date&&namedDay&&new Date(e.date+'T12:00:00').toLocaleDateString('en-US',{weekday:'long'}).toLowerCase()!==namedDay.toLowerCase()
-  const unclear=ambiguousDay||days.length>1||weekdayMismatch||dateMentions.length>1||
+  const conflict=new Set(offsets).size>1||relative&&dateMentions.length&&relative!==explicit
+  const pastReference=/\b(?:yesterday|last\s+(?:week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b/i.test(timing)
+  const unclear=ambiguousDay||days.length>1||weekdayMismatch||dateMentions.length>1||conflict||pastReference||
     /\bnext\s+(?:mon|tue|wed|thu|fri|sat|sun)/i.test(timing)
   const zone=/\b(?:IST|UTC|GMT|[ECPM][SD]T|CET|CEST|BST|JST|AEST|AEDT|P[DT]|ET|CT|Asia\/\w+|America\/\w+)\b|(?:\d\d:\d\d)(?:Z|\+\d\d:?\d\d)\b|T\d\d:\d\d-\d\d:?\d\d\b/i.test(timing)
   const midnight=/\bmidnight\b/i.test(timing)
@@ -63,7 +70,7 @@ export function readNotice(raw,now=new Date()){
   }
   const title=part.split(/\b(?:due|deadline|moved|extended|changed|postponed|rescheduled|by|now due|aaj|kal|brought forward)\b/i)[0].trim()||part
   result.push({title:title.slice(0,180),source:'Pasted notice',detail:part.slice(0,3000),tags:e.tags,date:e.date,
-   question:zone?'What date and time is this in your device time zone?':midnight?'Which date starts at the midnight you mean?':unclear?'What date should I use for “'+title+'”?':'',
+   question:pastReference?'This date has passed. Is there an updated date?':zone?'What date and time is this in your device time zone?':midnight?'Which date starts at the midnight you mean?':unclear?'What date should I use for “'+title+'”?':'',
    category:fixed?'Schedule':'Academic',start:fixed&&!zone?e.start:'',end:fixed&&!zone?e.end:'',dueTime:fixed||zone?'':midnight?'00:00':unclearTime?'':e.start,
    needsTime:!fixed&&(unclearTime||zone),effort:fixed?0:estimate(payload),moved,priority:1,steps:[]})
  }
@@ -87,9 +94,14 @@ export function prepareNotice(store,records,prefs={}){
     e.update=old.id
     e.previous=old.date+' '+(old.dueTime||'')
     if(!duration(e.detail))e.effort=old.effort||e.effort
-    e.steps=old.steps||e.steps
+    if(!e.dueTime&&!e.needsTime&&old.dueTime)e.dueTime=old.dueTime
+    if(e.moved){
+     e.steps=old.steps||e.steps
+     e.priority=old.priority||e.priority
+    }
    }else if(matches.length){
     e.originalEffort=e.effort
+    e.originalTime=e.dueTime
     e.candidates=matches.map(t=>({id:t.id,title:t.title,date:t.date,dueTime:t.dueTime}))
    }else if(e.moved)e.unmatched=true
   }
@@ -121,7 +133,7 @@ export function stageNotice(store,prefs,records,now=new Date()){
    if(!old)return {error:'Original item changed. Paste the update again.'}
    const prior=copy.entries.filter(x=>x.studyFor===old.id&&copy.plan.includes(x.id))
    if(prior.length>sessions(e.effort))return {error:'Remove extra saved blocks in My plan before reducing this estimate.'}
-   Object.assign(old,{date:e.date,dueTime:e.dueTime,effort:e.effort,steps:e.steps,priority:e.priority,shared:false,detail:e.detail})
+   Object.assign(old,{date:e.date,dueTime:e.dueTime,effort:e.effort,steps:e.moved?old.steps||e.steps:e.steps,priority:e.moved?old.priority||e.priority:e.priority,shared:false,detail:e.detail})
   }else{
    if(e.category==='Academic'&&taskKey(e.title)&&copy.entries.some(t=>!t.done&&t.category==='Academic'&&taskKey(t.title)===taskKey(e.title)&&t.date===e.date))
     return {error:'Matching task already exists. Paste the new date as an update.'}

@@ -2,11 +2,11 @@
 
 [Student workspace](https://campusrelay-alpha.vercel.app/) · [Opportunity Board](https://heetwave16.github.io/campusrelay/)
 
-Paste a notice, review a realistic workload, and reserve private study time. When a lab moves, see the replacement before approving. Use a remaining gap to start a public GitHub issue.
+Paste a notice, review a realistic workload, and reserve private study time. When a lab moves, see the replacement before approving. Use a remaining gap to review a hackathon or start a public GitHub issue.
 
 [Daily brief](https://campusrelay-alpha.vercel.app/#workspace/brief) · [Feature audit](PRODUCT_AUDIT.md) · [Demo rehearsal](DEMO_SCRIPT.md) · [Verification](VERIFICATION.md)
 
-**[Release review · 29 December 2026](RELEASE_REPORT.md)** — FIXTURE local tests passed. LIVE issue search worked through the two local sites using Node for the public request. NOT RUN authenticated Gemini. [Release decision](GO_NO_GO.md) · [Submission draft](DEVPOST_SUBMISSION.md)
+**[Release review · 29 December 2026](RELEASE_REPORT.md)** — FIXTURE local tests passed. LIVE independent search worked with Deadline Desk in Chromium. NOT RUN authenticated Gemini and Groq. [Release decision](GO_NO_GO.md) · [Submission draft](DEVPOST_SUBMISSION.md)
 
 ## What changed during the hackathon
 
@@ -20,6 +20,8 @@ This branch extends the existing open-agentic workspace, local planner, consent 
 4. Try **Physics project moved to Friday at noon**. Check the matched item. A unique normalized title links an update. If the title is missing or ambiguous, choose the original task. Changes without an active target cannot create a duplicate.
 5. Choose **Find a good first issue** and review the public filters. Declining sends no search. Allow once, stage a 45-minute start, approve and undo. GitHub availability varies. Public titles and interests guide ranking. Only the local scheduler sees private gaps. The app makes no external writes.
 
+6. Choose **Find a hackathon**. Decline once to check that nothing leaves for the peer. Allow a fresh request to [Deadline Desk](https://deadline-desk-agent.pages.dev/). Check the listing date and organizer rules. Preview a 45-minute review, then approve and undo. This never registers you for an event.
+
 ## What runs where
 
 **Local planner (non-AI).** Pasting starts a draft. Enter missing dates or times inline. Dates use device time. Use ISO dates or day/month/year. One notice supports up to twelve items, 6,000 characters and 1–1,800 minutes per task within 60 days. Separate deadlines with newlines or semicolons. Each session lasts 45 minutes, rounded up for partial blocks. A missing due time defaults to the end of study hours, initially 09:00–20:00. Manual review and legacy imports without effort retain the original seven-day, one-block behavior.
@@ -27,6 +29,8 @@ This branch extends the existing open-agentic workspace, local planner, consent 
 Deadlines come first. Priority breaks ties. The scheduler protects fixed commitments, keeps valid sessions and tries one reallocation if an urgent deadline cannot fit. Missed unfinished blocks, saved changes and same-origin tab updates trigger review. The open brief and plan check every 15 seconds and on return. Closed tabs do no work. Saving rechecks the proposal. Blocked drafts show the shortage. Edit hours saves your local study window. Forget hours resets it.
 
 **Optional AI.** Configure a model locally, paste academic text, then choose **Estimate with my model**. Check the exact academic text and destination before approving. Unrecognized fragments, detected mixed content and calendar files stay local. Remove personal information first. Review your text because automatic screening can miss private phrases. The model chooses **identify_work** or **ignore_noise**. The reader checks source quotes. Validated work goes to **outline_work** for estimates, priorities, steps and trade-offs. Code computes dates, availability and writes. The model receives no saved schedule, private conflicts or board results through this path. Pasted text and public issue titles are untrusted data. No model tool can write or share. Up to three tool turns within 40 seconds of active inference. Each turn can retry once on HTTP 503 or timeout. Cancel at any time. If the model stops, the labelled local planner keeps verified tasks for review. With approval, the tab keeps the original notice for refresh recovery until you edit the text, save or discard. Refresh never sends it again. Chat and explicit record sharing remain separate.
+
+**Independent hackathon search.** The closed peer list includes Deadline Desk and our GitHub Pages origin. After permission, the workspace verifies Deadline Desk’s manifest and read-only action catalog. It calls `find_calls` with category hackathon and language English. This site sees those filters and ordinary connection metadata. The workspace filters for free listings on Devpost and checks your gap before the closing day. Stale listings show their last check date. Availability can change.
 
 **CampusRelay’s own board.** The existing browser bridge resolves the second origin and invokes search_board only after consent. Inspect the receipt in Developer. The workspace also retains file imports, calendar export, timers, focus modes and provider settings.
 
@@ -36,9 +40,13 @@ Select **Local Mode** on either site, paste your own key and review the detected
 
 Google AI Studio uses the native catalog and the OpenAI-compatible chat endpoint. Otari US uses https://api.otari.ai/api/v1 and regional keys select the EU gateway. For Otari, look for a tool-capable model such as `alibaba/qwen-3.5-35b-a3b`. After a 402, the switch appears only if the catalog identifies another free or attached model. Account limits and upstream charges still apply. OpenRouter, Groq, Anthropic, OpenAI and confirmed custom OpenAI-compatible URLs require browser CORS support. A listed model does not guarantee inference access.
 
+### Evaluate the model locally
+
+With Node 22+, set `GEMINI_API_KEY` or `GROQ_API_KEY` in the current terminal or the ignored project-root `.env`. Run `npm run eval:live` from this checkout. It prefers Gemini when both are present. Only synthetic notices are sent. The runner never switches providers mid-run. The browser app does not inherit these keys. See the [release report](RELEASE_REPORT.md) for counts, resume behavior and the file to share.
+
 ## Local edition
 
-Open **Start CampusRelay.command** on macOS with Node 22 or newer. Our separately hosted board is included under docs/. No package install is needed for the app. The launcher verifies both manifests before opening the workspace. Stop with Control-C in the launcher window. Alternatively run `node server.mjs` from campusrelay and open http://127.0.0.1:8787. The independent opportunity board runs on http://127.0.0.1:8788.
+Open **Start CampusRelay.command** on macOS with Node 22 or newer. Our separately hosted board is included under docs/. No package install is needed for the app. The launcher verifies both manifests before opening the workspace. Stop with Control-C in the launcher window. Alternatively run `node server.mjs` from campusrelay and open http://127.0.0.1:8787. Our own opportunity board runs on http://127.0.0.1:8788.
 
 The standalone HTML edition supports local planning and imports only. It uses its own browser storage. Use the server edition for connected accounts, agent tools and the opportunity board. Tabs on the same origin and profile receive saved updates. Avoid simultaneous edits to a record. Personal data is kept in unencrypted browser storage. Export before changing profiles or clearing site data. Source JSON exports include private content. The workspace starts empty and can migrate personal records from v2 on the same origin.
 
