@@ -22,6 +22,10 @@ export function cleanEntry(e,id){
   id,
   ...(typeof e.providerId==="string"&&e.providerId.length<=1024?{providerId:e.providerId}:{}),
   ...(e.connector?{connector:e.connector,syncMode:e.syncMode}:{}),
+  ...(e.category==='Academic'&&Number.isInteger(e.effort)&&e.effort>0&&e.effort<=1800?{
+   effort:e.effort,steps:Array.isArray(e.steps)?e.steps.slice(0,40).map(x=>scrub(x).slice(0,100)):[],
+   priority:[1,2,3].includes(e.priority)?e.priority:1
+  }:{}),
   category:e.category,
   title:e.title.trim(),
   date:e.date||'',

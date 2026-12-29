@@ -117,7 +117,9 @@ function animateView(){
  artObserver?.disconnect()
  if(artObserver)screen.querySelectorAll('.flight,.orbits').forEach(el=>artObserver.observe(el))
  if(page!==lastPage){
+  const initial=lastPage===undefined
   lastPage=page
+  if(initial)return
   if(!screen.querySelector||motionPreference?.matches)return
   const parts=page===0?['.masthead','.cover','.deck','#pulse']:['.lead',':scope > .panel, :scope > .columns']
   parts.forEach((selector,i)=>reveal(screen.querySelector(selector),0,12,1,i*48))
@@ -484,12 +486,14 @@ document.addEventListener('click',async event=>{
   break
  case 'jumpStudy':
   event.preventDefault()
+  if(document.querySelector('.brief-more'))document.querySelector('.brief-more').open=true
   $('study')?.scrollIntoView({block:'center'})
   break
  case 'jumpToday':{
   event.preventDefault()
   const today=$('pulse').querySelector('[data-do="today"]')
   if(today&&date!==day)selectDate(day,today)
+  if(document.querySelector('.brief-more'))document.querySelector('.brief-more').open=true
   $('pulse').scrollTop=0
   $('pulse').scrollIntoView?.({block:'start'})
   break

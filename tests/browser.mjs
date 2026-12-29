@@ -39,6 +39,7 @@ try{
  assert.equal(await page.locator('#intro').count(),0)
  assert.ok(page.url().endsWith('#workspace/inbox'))
  await nav(0)
+ await click('.notice-tools summary')
  await act('loadDemo')
  const snapshot=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('campusrelay-v3')))
  assert.equal((await snapshot()).entries.filter(x=>x.source.startsWith('Demo')).length,7)
@@ -157,3 +158,6 @@ try{
 await import('./providers.browser.mjs')
 
 await import('./adaptive.browser.mjs')
+await import('./notice.browser.mjs')
+await import('./judgment.browser.mjs')
+await import('./recovery.browser.mjs')

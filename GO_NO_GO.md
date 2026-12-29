@@ -1,0 +1,25 @@
+# Release decision · NO-GO on 28 December 2026
+
+[Rules](https://cognizant-agenticweb.devpost.com/rules) · [Challenge](https://cognizant-agenticweb.devpost.com/) · [Specification](https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/worldwide_agentic_web_mvp_spec.md) · [Evidence](VERIFICATION.md)
+
+## Project gates
+
+- [x] FIXTURE — Build, preflight, 109 tests, desktop and mobile Chromium, scripted checks on both local origins.
+- [x] LIVE — Public issue retrieval via the local board using Node for public transport.
+- [ ] NOT RUN — Run all 18 synthetic notices three times with GEMINI_API_KEY. Report answered cases, all-three results, latency and token-cost estimates. Inspect reasoning quality and every failure. Retest real provider behavior after fixes.
+- [ ] NOT RUN — Keep the independent club kit out until model and reliability gates pass. Drop it on 4 January 2027 if unproven. Both current sites have the same owner.
+- [ ] NOT RUN — Freeze by 6 January 2027. Record the approved commit and review changes with Heet. Release only with permission. No merge to main is authorized.
+- [ ] LIVE failure — Current checker read both production file sets but the browser tunnel failed. Repeat the official check on both public sites after release. Verify permissions, model selection, notice review, board, undo and keyboard navigation in a clean profile. Confirm the board works without the local test adapter.
+
+## Entrant and submission requirements
+
+- [ ] NOT RUN — Confirm registration, local age of majority at entry, eligibility, ownership, licenses, integration permissions and any team authorization under rules §§3–4.
+- [ ] NOT RUN — Confirm the public URL serves this release, exposes the conforming network JSON, browser runtime and interaction UI, works as filmed and remains free and available throughout judging. Stage one is a pass/fail gate.
+- [x] FIXTURE — README and English Devpost draft identify significant hackathon changes, target students, privacy, reusable tools and limits. Update the evidence section after the release run.
+- [x] FIXTURE — Two clean browser captures with synthetic data. Verify at least one still matches the final build before attaching it.
+- [ ] NOT RUN — Heet records his own explanation in a browser, under two minutes, without unlicensed assets, third-party marks or credentials. Upload publicly to YouTube and verify the link signed out.
+- [ ] NOT RUN — Enter the public URL, description, screenshot and video link in Devpost. Verify the final submission receipt before **11 January 2027, 9:30 PM IST**. No submission has been made.
+
+## Final judging review
+
+The four criteria have equal weight after conformance. Show a real action and receipt for technical implementation. Show one corrected session for design. Use the student problem and reusable preflight tool for impact. Explain why a second site can help without receiving a timetable for originality. Avoid speculative results.

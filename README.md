@@ -2,37 +2,33 @@
 
 [Student workspace](https://campusrelay-alpha.vercel.app/) · [Opportunity Board](https://heetwave16.github.io/campusrelay/)
 
-A lab can change after you plan your week. CampusRelay finds the next 45 minutes before the deadline, explains why the old time no longer fits and lets you approve the revision. The same browser can ask an independent site for public open-source issues without sending your timetable.
+Paste a notice, review a realistic workload, and reserve private study time. When a lab moves, see the replacement before approving. Use a remaining gap to start a public GitHub issue.
 
-[Try Daily brief](https://campusrelay-alpha.vercel.app/#workspace/brief) · [Feature audit](PRODUCT_AUDIT.md) · [2:30 walkthrough and 1:48 Devpost cut](DEMO_SCRIPT.md) · [Submission text](DEVPOST_SUBMISSION.md)
+[Daily brief](https://campusrelay-alpha.vercel.app/#workspace/brief) · [Feature audit](PRODUCT_AUDIT.md) · [Demo rehearsal](DEMO_SCRIPT.md) · [Verification](VERIFICATION.md)
 
-![The planner keeps one study session and offers a new time for the other](submission/Adaptive-week.jpg)
+**Review build · 28 December 2026** — FIXTURE local tests passed. LIVE issue search worked through the two local sites using Node for the public request. NOT RUN authenticated Gemini. [Release decision](GO_NO_GO.md) · [Submission draft](DEVPOST_SUBMISSION.md)
 
-## Try it without an account or key
+## What changed during the hackathon
 
-1. Open Daily brief. Select **Add a deadline** and paste “CS 401 assignment due tomorrow at 4 PM”. Review the date and save the notice. For more examples, start in an empty profile and choose **Load Demo Scenario**.
-2. Check the proposed week. **Edit hours** changes the planning window. Approve the suggested blocks in one action. The browser saves private sessions.
-3. Pick **Can’t make it** for a replacement. To see automatic recovery, open the same link in a second tab. Save a lab that overlaps your first block using the exact date and times shown. Include it in the plan. The first tab proposes a new time without reloading.
-4. Inspect the reason. Approve the change or leave the saved schedule untouched. **Export calendar** downloads an ICS file with the same event ID for a rescheduled session.
-5. Open **Opportunities** and choose **Scout**. Decline once and try again. Allow the request, stage an issue and check the exact proposed time. Approving saves the link privately. No application, public post or calendar-service write occurs.
+This branch extends the existing open-agentic workspace, local planner, consent bridge and Opportunity Board. The previous planner proposed one 45-minute block per dated academic item. The new notice path estimates work, drafts multiple sessions, matches updated deadlines, repairs clashes and offers a free gap. It adds editable estimates, optional local memory, a bounded model tool loop and one-step Undo. Secondary panels sit under **Schedule, inbox & tools**. Ambiguous dates, times and matching tasks now require review. The activity trail describes the notice destination and what stayed local. Direct workspace links skip loading the tour art. The public URLs continue to serve their deployed versions until a release.
 
-## How the plan adapts
+## Try it locally without a key
 
-The [local planner](dist/adaptive.js) scans today and six more days. It considers one 45-minute session per dated academic item, orders by deadline and favors less crowded study days. The default window is 09:00–20:00 in the device time zone. A date without a due time uses the end of that window as a planning limit.
+1. Run `npm start` with Node 22+ and open [Daily brief](http://127.0.0.1:8787/#workspace/brief) in a fresh profile.
+2. Paste **Physics project due tomorrow at 4 pm, 3 hours**. Change Work to 135 for three sessions. Restore 180 for four. Check **Remember** to reuse that estimate for future projects. Use the corresponding Forget button to delete it. Explicit durations override memory.
+3. Choose **Approve & save privately**. Paste **Private lab today 09:00–09:45**, substituting the actual date and times of your first session. Review the old time, new time and cause. Approve once for the lab and repairs. Undo restores the previous state until another change or reload.
+4. Try **Physics project moved to Friday at noon**. Check the matched item. A unique normalized title links an update. Unmatched changes are marked as new. Use manual review for ambiguous notices.
+5. Choose **Find a good first issue** and review the public filters. Declining sends no search. Allow once, stage a 45-minute start, approve and undo. GitHub availability varies. Public titles and interests guide ranking. Only the local scheduler sees private gaps. The app makes no external writes.
 
-Saved timed commitments, including private ones, reserve their intervals. The planner keeps unaffected sessions in place. It tries the earliest safe replacement after a clash, changed deadline, hours change or elapsed unfinished block. A saved board sprint has a seven-day recovery window and retains its public URL. No gap means an explicit warning. Fixed classes and manually placed events stay where you put them.
+## What runs where
 
-Changes trigger a new calculation. The open week view also checks the clock every 15 seconds and on return to the tab. A closed browser does no background work. The draft is automatic. Saving requires approval and a second availability check. A completed session does not reappear. Planner updates stay local and are separate from signed-in account imports.
+**Local planner (non-AI).** Pasting starts a draft. Enter missing dates or times inline. Dates use device time. Use ISO dates or day/month/year. One notice supports up to twelve items, 6,000 characters and 1–1,800 minutes per task within 60 days. Separate deadlines with newlines or semicolons. Each session lasts 45 minutes, rounded up for partial blocks. A missing due time defaults to the end of study hours, initially 09:00–20:00. Manual review and legacy imports without effort retain the original seven-day, one-block behavior.
 
-## Where agents help
+Deadlines come first. Priority breaks ties. The scheduler protects fixed commitments, keeps valid sessions and tries one reallocation if an urgent deadline cannot fit. Missed unfinished blocks, saved changes and same-origin tab updates trigger review. The open brief and plan check every 15 seconds and on return. Closed tabs do no work. Saving rechecks the proposal. Blocked drafts show the shortage. Edit hours saves your local study window. Forget hours resets it.
 
-The adaptive planner uses deterministic time arithmetic. Optional model chat uses the browser coordinator and four specialists for interpretation and delegation. The timetable agent’s read_plan action computes a separate draft exclusively from shared inputs. It cannot reveal a private conflict through a proposed time or reason. The on-device draft is authoritative for feasibility.
+**Optional AI.** Configure a model locally, paste academic text, then choose **Estimate with my model**. Check the exact academic text and destination before approving. Unrecognized fragments, detected mixed content and calendar files stay local. Remove personal information first. Review your text because automatic screening can miss private phrases. The model chooses **identify_work** or **ignore_noise**. The reader checks source quotes. Validated work goes to **outline_work** for estimates, priorities, steps and trade-offs. Code computes dates, availability and writes. The model receives no saved schedule, private conflicts or board results through this path. Pasted text and public issue titles are untrusted data. No model tool can write or share. Three requests maximum per analysis, 45 seconds total, with cancellation and labelled local fallback. Chat and explicit record sharing remain separate.
 
-The Opportunity Board is a second browser network on another HTTPS origin. The keyless path invokes its search_board action after one-time approval. Public filters cross the boundary. Private time matching happens back on the workspace origin. Developer tools expose the consent decision and a session hash chain.
-
-Start with **Open workspace → Load Demo Scenario**. Seven synthetic records include a 30-minute overlap and a private appointment. Press **⌘K / Ctrl+K** to search notices or try “Find a 45m Python sprint tomorrow”. **⌘J / Ctrl+J** toggles Co-Pilot. Review the exact time and sharing label on the dashed card. Decline leaves the plan unchanged. Start or pause a timer on a study block. Timers run in the open tab.
-
-**Quick capture** in Daily brief and Inbox extracts pasted notices, ICS calendars, EML and Slack JSON locally. Check the date, tags and clashes before saving. Deep triage sends the selected text to your model only after confirmation. **Opportunities → Scout** asks before querying a separate GitHub Pages site. It gets a public language and issue label. The browser pairs results with free time locally.
+**CampusRelay’s own board.** The existing browser bridge resolves the second origin and invokes search_board only after consent. Inspect the receipt in Developer. The workspace also retains file imports, calendar export, timers, focus modes and provider settings.
 
 ### Connect a model
 
@@ -42,7 +38,7 @@ Google AI Studio uses the native catalog and the OpenAI-compatible chat endpoint
 
 ## Local edition
 
-Open **Start CampusRelay.command** on macOS with Node 22 or newer. The independent board is included under docs/. No package install is needed for the app. The launcher verifies both manifests before opening the workspace. Stop with Control-C in the launcher window. Alternatively run `node server.mjs` from campusrelay and open http://127.0.0.1:8787. The independent opportunity board runs on http://127.0.0.1:8788.
+Open **Start CampusRelay.command** on macOS with Node 22 or newer. Our separately hosted board is included under docs/. No package install is needed for the app. The launcher verifies both manifests before opening the workspace. Stop with Control-C in the launcher window. Alternatively run `node server.mjs` from campusrelay and open http://127.0.0.1:8787. The independent opportunity board runs on http://127.0.0.1:8788.
 
 The standalone HTML edition supports local planning and imports only. It uses its own browser storage. Use the server edition for connected accounts, agent tools and the opportunity board. Tabs on the same origin and profile receive saved updates. Avoid simultaneous edits to a record. Personal data is kept in unencrypted browser storage. Export before changing profiles or clearing site data. Source JSON exports include private content. The workspace starts empty and can migrate personal records from v2 on the same origin.
 
