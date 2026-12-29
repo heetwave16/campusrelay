@@ -6,7 +6,7 @@ Paste a notice, review a realistic workload, and reserve private study time. Whe
 
 [Daily brief](https://campusrelay-alpha.vercel.app/#workspace/brief) · [Feature audit](PRODUCT_AUDIT.md) · [Demo rehearsal](DEMO_SCRIPT.md) · [Verification](VERIFICATION.md)
 
-**[Release review · 29 December 2026](RELEASE_REPORT.md)** — FIXTURE local tests passed. LIVE independent search worked with Deadline Desk in Chromium. NOT RUN authenticated Gemini and Groq. [Release decision](GO_NO_GO.md) · [Submission draft](DEVPOST_SUBMISSION.md)
+**[Release review · 29 December 2026](RELEASE_REPORT.md)** — FIXTURE local tests passed. LIVE independent search worked with Deadline Desk in Chromium. LIVE Gemini notice evaluation passed 53/54 with one verified local fallback. NOT RUN authenticated multi-agent chat and Groq. [Release decision](GO_NO_GO.md) · [Submission draft](DEVPOST_SUBMISSION.md)
 
 ## What changed during the hackathon
 

@@ -1,12 +1,12 @@
 # CampusRelay release review · 29 December 2026
 
-**NO-GO for the competition release.** The local planner is ready to rehearse. Keep the release on `feature/notice-recovery`. The live Gemini run, public candidate checks and manual accessibility review remain open. The independent search works from the local build. Freeze features by 6 January 2027. Submission is due 11 January at 9:30 PM IST.
+**NO-GO for the competition release.** The local planner is ready to rehearse. Keep the release on `feature/notice-recovery`. Gemini passed 53 of 54. The strict model gate remains blocked. The public workspace still lacks the independent search. Public release checks and manual accessibility review remain open. The independent search works from the local build. Freeze features by 6 January 2027. Submission is due 11 January at 9:30 PM IST.
 
 ## What a student can verify
 
 | Given | When | Then | Result |
 | --- | --- | --- | --- |
-| A pasted assignment, chat timestamp or several deadlines | The student pastes a notice | Show editable estimates and 45-minute sessions before each cutoff. Wait for approval before saving. | FIXTURE pass, local planner and scripted tools |
+| A pasted assignment, chat timestamp or several deadlines | The student pastes a notice | Show editable estimates and 45-minute sessions before each cutoff. Wait for approval before saving. | FIXTURE local planner. LIVE Gemini results below |
 | An existing project | Its deadline moves | Update the original ID and leave valid sessions alone. A day-only move keeps the cutoff, priority and steps. If the task is unclear, ask which one. Never create a new task from an unmatched move. | FIXTURE pass |
 | A reserved session | A private lab overlaps it or it ends unfinished | Show the old slot, reason and proposed replacement. Wait for approval and keep unaffected sessions. | FIXTURE pass |
 | Too little time | The full workload cannot fit | Show the missing minutes in whole blocks. Offer changes to hours, deadline or estimate. Block incomplete saves. | FIXTURE pass |
@@ -30,19 +30,52 @@
 | Lighthouse 13.9.1 | FIXTURE | One local empty-brief run per profile. Performance 97 desktop and 80 mobile. LCP 1.0 s and 3.1 s. Accessibility, best practices and SEO each scored 100. Mobile load time needs attention. |
 | Public release and manual accessibility | NOT RUN | Production promotion, public candidate checks, authenticated checker exchange, physical phone and screen-reader sign-off remain open. Automated scores alone cannot establish WCAG conformance. |
 
+## Walkthrough from a clean browser profile
+
+- **LIVE** — Both public URLs opened signed out. **FIXTURE** — With synthetic deadlines, the public workspace and local candidate previewed three tasks and seven blocks before saving. After approval and reload, moving the essay to Sunday kept three task records and all seven existing session IDs. **LIVE** — The public workspace offered the project’s GitHub board. Only the candidate offered Deadline Desk. Both GitHub board searches reached GitHub. On the standalone public board, switching to Python also returned 12 issues.
+- **FIXTURE** — The chat drawer’s agent list intercepted clicks on Send. A targeted browser check failed before the CSS fix and passed afterward at 375 and 1440 px. The drawer now keeps the composer above the agent list.
+- **FIXTURE** — Scripted model turns exercised all seven agent roles. The campus coordinator called academic, schedule, opportunity and resource specialists through chat. The board guide called directory search. Their read tools ran and replies returned to chat. The private test appointment was absent from inspected model payloads. Touch and keyboard submission also worked in the workspace. **LIVE** — The directory tool retrieved actual GitHub data.
+- **FIXTURE** — All eight workspace views fit a 375 px viewport. Local sample imports for Gmail, Slack, Classroom, Drive, Outlook, Google Calendar, Outlook Calendar and GitHub each created one private record on approval. Repeating each import skipped it.
+- **NOT RUN** — Authenticated model reasoning across all seven chat roles, live personal account synchronization and a physical phone test. Gemini’s notice tools are a separate flow. The uploaded results do not establish the quality of chat reasoning or study advice.
+
 ## Gemini and baseline
 
 | Run | First try | After retry or correction | Local fallback | Other failure | Unrun |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| NOT RUN · Gemini 3.1 Flash-Lite | — | — | — | — | 54 |
+| LIVE · Gemini 3.1 Flash-Lite | 43 | 10 | 1 | 0 | 0 |
 | NOT RUN · Groq optional comparison | — | — | — | — | 54 |
 | FIXTURE · scoring harness | 54 | 0 | 0 | 0 | 0 |
 
-**NOT RUN** — This cloud shell has neither GEMINI_API_KEY nor GROQ_API_KEY. Local Mac environment variables are inaccessible here. No authenticated requests were attempted. Pass rate, latency percentiles and token costs are unknown. The fixture harness derives scripted answers from the parser and checks the scoring pipeline only. Separate fault tests exercise retries and fallbacks.
+**LIVE · Mac run supplied by Heet.** Recomputed the suite identifier `2911f5e80baa8001` from the branch and verified 54 distinct round and case pairs. The 18 synthetic notices ran three times each. Gemini passed 53/54 (98.15%). Seventeen notices passed all three rounds. There were 100 parsed model replies. Ten recovered passes used a retry. No corrections or rate-limit waits were recorded. The summary lacks individual attempt errors for those ten, so their exact triggers are unknown. The fixture harness uses parser-derived answers and is excluded from AI results.
 
-**NOT RUN** — The original 54-row state was absent from this checkout. The reported 14 unfinished cases, including five with no response, remain unverified. A zero response count in the old runner means no parsed reply. The runner reported a tool name before validating its arguments. Neither field alone proves a timeout, a wrong answer or a valid one.
+Successful runs took 2.960 s at the median and 17.722 s at p95, excluding batch pacing. Among first-try passes, p95 was 9.064 s. Among recovered passes, median latency was 16.605 s. Cost is unknown. The summary contains no complete cost estimate.
 
-**FIXTURE** — A stalled request using the actual timers took 12,002 ms, waited 299 ms and timed out again after 12,006 ms. Local review showed four sessions after 24,355 ms. The initial 12-second limit is provisional. With five or more successful clean timings, the limit uses 1.5 times p95 rounded up to seconds, bounded to 5–15 seconds. Active inference has a 40-second budget. Each step retries once on 503 or timeout with jittered exponential backoff. Two exhausted transient failures pause that provider and model for 30 seconds in the tab. Cancellation stops further attempts.
+**LIVE · Case 18, round 3** — The three deadlines for an essay, a coding assignment and a quiz timed out with one retry. After 30.307 s there were zero parsed responses and no AI-identified tasks. Local extraction and scheduling passed verification. This counts as one fallback. The strict 54-AI-pass gate remains blocked. The 15 s attempt limit came from the older run’s p95. A fresh browser tab starts at 12 s.
+
+**FIXTURE · Case 18 browser replay** — With the same text and reference date, the provider was deliberately stalled twice. The labelled local draft appeared in 24.542 s at 375 px and 24.848 s at 1440 px. The text was unchanged and no records were saved before approval. Both drafts held three tasks and seven sessions. Double-clicking approval created one revision. Reloading preserved every record without another request. Automated accessibility scans of the connected drawer at both widths returned no violations.
+
+### What happened to the original 14
+
+**LIVE · Baseline audit from the uploaded summary.** The earlier run passed 40/54. Twelve cases timed out, including all five with zero parsed replies. Two returned HTTP 503. The other nine had one response each, with identification recorded before the run stopped. There is no recorded wrong or invalid completed answer. The old runner recorded tool names before checking arguments, so the summary cannot establish that all partial arguments were valid.
+
+| Round | Case | Baseline cause | Baseline evidence | New run |
+| ---: | ---: | --- | --- | --- |
+| 1 | 3 | timeout | One reply, identify_work recorded | AI first try |
+| 1 | 6 | timeout | One reply, identify_work recorded | AI first try |
+| 1 | 11 | HTTP 503 | One reply, identify_work recorded | AI first try |
+| 1 | 14 | timeout | No parsed reply | AI first try |
+| 2 | 2 | timeout | One reply, identify_work recorded | AI after retry |
+| 2 | 8 | timeout | No parsed reply | AI first try |
+| 2 | 17 | timeout | No parsed reply | AI first try |
+| 3 | 4 | HTTP 503 | One reply, identify_work recorded | AI after retry |
+| 3 | 12 | timeout | One reply, identify_work recorded | AI first try |
+| 3 | 14 | timeout | No parsed reply | AI first try |
+| 3 | 15 | timeout | No parsed reply | AI first try |
+| 3 | 16 | timeout | One reply, identify_work recorded | AI after retry |
+| 3 | 17 | timeout | One reply, identify_work recorded | AI first try |
+| 3 | 18 | timeout | One reply, identify_work recorded | Verified local fallback |
+
+**FIXTURE** — The initial 12-second limit is provisional. With five or more successful clean timings, the limit uses 1.5 times p95 rounded up to seconds, bounded to 5–15 seconds. Active inference has a 40-second budget. Each step retries once on 503 or timeout with jittered exponential backoff. Two exhausted transient failures pause that provider and model for 30 seconds in the tab. Cancellation stops further attempts.
 
 ### Run on the Mac
 
@@ -67,4 +100,4 @@ Checkpoints use a provider and suite-specific name under `release/`. Rerun the s
 - Keep the independent club kit out of the demo unless a real publisher and the live model gate are verified. Drop it on 4 January if still unproven. The independent search uses an existing publisher. A new college club deployment remains unverified.
 - Before release, rerun the [public checks](VERIFICATION.md), test with a keyboard and screen reader, review the real model output, and complete the [submission checklist](GO_NO_GO.md).
 
-**Rollback** — The pre-change feature head was `52abdaafb25389a5127e6c217c34a9a3d87ae9b9`. Identify the release commits following that head in the feature history. On a clean, up-to-date `feature/notice-recovery`, use `git revert <release-commit>` for each release commit, newest first, rerun the build, tests and both local checks, then push the revert only to that feature branch. Preserve later commits. The saved workspace remains on the v3 schema. Do not clear student storage or change main.
+**Rollback** — The feature head before the drawer fix was `205e39def11452286be964fcf5fbdd459f4b7cfe`. Identify the release commits following that head in the feature history. On a clean, up-to-date `feature/notice-recovery`, use `git revert <release-commit>` for each release commit, newest first, rerun the build, tests and both local checks, then push the revert only to that feature branch. Preserve later commits. The saved workspace remains on the v3 schema. Do not clear student storage or change main.

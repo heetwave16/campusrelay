@@ -54,6 +54,8 @@ html:not(.relay-live) .triage{display:none}
 .relay-drawer #close-copilot{display:block;float:right;position:sticky;top:0;z-index:2;background:white}
 .relay-drawer .assistant-panels{display:block}
 .relay-drawer #agent-app [data-ns-slot=chat]{height:390px}
+/* Keep the composer inside its drawer slot, above the agent list. */
+.relay-drawer #agent-app [data-ns-slot=chat]>.ns-chat{min-height:0}
 .relay-drawer>p:not(#assistant-status),.relay-drawer>.foot{display:none}
 .relay-drawer .ns-header{flex-wrap:wrap}
 .relay-drawer #agent-app .ns-header .ns-breadcrumb{display:none}

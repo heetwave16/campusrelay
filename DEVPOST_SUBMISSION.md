@@ -32,6 +32,7 @@ During the challenge I expanded a one-block planner into a workload review, chan
 
 - **FIXTURE** — The local browser flow and scripted model tests passed with synthetic notices. English phrasing and renamed assignments can still require manual correction.
 - **LIVE** — A local Chromium session contacted Deadline Desk directly. Two public listings passed local filtering. Both showed freshness warnings. Availability can change.
-- **NOT RUN** — Authenticated Gemini evaluation, independent club deployment and measured student outcomes. No adoption or time-saving figures are claimed.
+- **LIVE** — Gemini passed 53 of 54 synthetic notice trials, including ten recovered by retry. In one trial the model timed out twice and the local planner produced a verified draft. These results measure notice handling only.
+- **NOT RUN** — Live model evaluation of the full agent network, independent club deployment and measured student outcomes. No adoption or time-saving figures are claimed.
 
 [Notice review](submission/Notice-review.png) · [Clash repair](submission/Clash-repair.png)
