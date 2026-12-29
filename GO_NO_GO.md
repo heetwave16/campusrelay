@@ -1,15 +1,17 @@
-# Release decision · NO-GO on 28 December 2026
+# Release decision · NO-GO on 29 December 2026
 
 [Rules](https://cognizant-agenticweb.devpost.com/rules) · [Challenge](https://cognizant-agenticweb.devpost.com/) · [Specification](https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/worldwide_agentic_web_mvp_spec.md) · [Evidence](VERIFICATION.md)
 
+[Current release evidence and rollback](RELEASE_REPORT.md)
+
 ## Project gates
 
-- [x] FIXTURE — Build, preflight, 109 tests, desktop and mobile Chromium, scripted checks on both local origins.
+- [x] FIXTURE — Build, preflight, 118 tests, desktop and mobile Chromium, scripted checks on both local origins.
 - [x] LIVE — Public issue retrieval via the local board using Node for public transport.
 - [ ] NOT RUN — Run all 18 synthetic notices three times with GEMINI_API_KEY. Report answered cases, all-three results, latency and token-cost estimates. Inspect reasoning quality and every failure. Retest real provider behavior after fixes.
 - [ ] NOT RUN — Keep the independent club kit out until model and reliability gates pass. Drop it on 4 January 2027 if unproven. Both current sites have the same owner.
 - [ ] NOT RUN — Freeze by 6 January 2027. Record the approved commit and review changes with Heet. Release only with permission. No merge to main is authorized.
-- [ ] LIVE failure — Current checker read both production file sets but the browser tunnel failed. Repeat the official check on both public sites after release. Verify permissions, model selection, notice review, board, undo and keyboard navigation in a clean profile. Confirm the board works without the local test adapter.
+- [ ] NOT RUN — Public release candidate. An earlier LIVE check read both production file sets but the browser tunnel failed. Repeat the official check on both public sites after release. Verify permissions, model selection, notice review, board, undo and keyboard navigation in a clean profile. Confirm the board works without the local test adapter.
 
 ## Entrant and submission requirements
 

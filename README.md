@@ -6,7 +6,7 @@ Paste a notice, review a realistic workload, and reserve private study time. Whe
 
 [Daily brief](https://campusrelay-alpha.vercel.app/#workspace/brief) · [Feature audit](PRODUCT_AUDIT.md) · [Demo rehearsal](DEMO_SCRIPT.md) · [Verification](VERIFICATION.md)
 
-**Review build · 28 December 2026** — FIXTURE local tests passed. LIVE issue search worked through the two local sites using Node for the public request. NOT RUN authenticated Gemini. [Release decision](GO_NO_GO.md) · [Submission draft](DEVPOST_SUBMISSION.md)
+**[Release review · 29 December 2026](RELEASE_REPORT.md)** — FIXTURE local tests passed. LIVE issue search worked through the two local sites using Node for the public request. NOT RUN authenticated Gemini. [Release decision](GO_NO_GO.md) · [Submission draft](DEVPOST_SUBMISSION.md)
 
 ## What changed during the hackathon
 
@@ -17,7 +17,7 @@ This branch extends the existing open-agentic workspace, local planner, consent 
 1. Run `npm start` with Node 22+ and open [Daily brief](http://127.0.0.1:8787/#workspace/brief) in a fresh profile.
 2. Paste **Physics project due tomorrow at 4 pm, 3 hours**. Change Work to 135 for three sessions. Restore 180 for four. Check **Remember** to reuse that estimate for future projects. Use the corresponding Forget button to delete it. Explicit durations override memory.
 3. Choose **Approve & save privately**. Paste **Private lab today 09:00–09:45**, substituting the actual date and times of your first session. Review the old time, new time and cause. Approve once for the lab and repairs. Undo restores the previous state until another change or reload.
-4. Try **Physics project moved to Friday at noon**. Check the matched item. A unique normalized title links an update. Unmatched changes are marked as new. Use manual review for ambiguous notices.
+4. Try **Physics project moved to Friday at noon**. Check the matched item. A unique normalized title links an update. If the title is missing or ambiguous, choose the original task. Changes without an active target cannot create a duplicate.
 5. Choose **Find a good first issue** and review the public filters. Declining sends no search. Allow once, stage a 45-minute start, approve and undo. GitHub availability varies. Public titles and interests guide ranking. Only the local scheduler sees private gaps. The app makes no external writes.
 
 ## What runs where
@@ -26,7 +26,7 @@ This branch extends the existing open-agentic workspace, local planner, consent 
 
 Deadlines come first. Priority breaks ties. The scheduler protects fixed commitments, keeps valid sessions and tries one reallocation if an urgent deadline cannot fit. Missed unfinished blocks, saved changes and same-origin tab updates trigger review. The open brief and plan check every 15 seconds and on return. Closed tabs do no work. Saving rechecks the proposal. Blocked drafts show the shortage. Edit hours saves your local study window. Forget hours resets it.
 
-**Optional AI.** Configure a model locally, paste academic text, then choose **Estimate with my model**. Check the exact academic text and destination before approving. Unrecognized fragments, detected mixed content and calendar files stay local. Remove personal information first. Review your text because automatic screening can miss private phrases. The model chooses **identify_work** or **ignore_noise**. The reader checks source quotes. Validated work goes to **outline_work** for estimates, priorities, steps and trade-offs. Code computes dates, availability and writes. The model receives no saved schedule, private conflicts or board results through this path. Pasted text and public issue titles are untrusted data. No model tool can write or share. Three requests maximum per analysis, 45 seconds total, with cancellation and labelled local fallback. Chat and explicit record sharing remain separate.
+**Optional AI.** Configure a model locally, paste academic text, then choose **Estimate with my model**. Check the exact academic text and destination before approving. Unrecognized fragments, detected mixed content and calendar files stay local. Remove personal information first. Review your text because automatic screening can miss private phrases. The model chooses **identify_work** or **ignore_noise**. The reader checks source quotes. Validated work goes to **outline_work** for estimates, priorities, steps and trade-offs. Code computes dates, availability and writes. The model receives no saved schedule, private conflicts or board results through this path. Pasted text and public issue titles are untrusted data. No model tool can write or share. Up to three tool turns within 40 seconds of active inference. Each turn can retry once on HTTP 503 or timeout. Cancel at any time. If the model stops, the labelled local planner keeps verified tasks for review. With approval, the tab keeps the original notice for refresh recovery until you edit the text, save or discard. Refresh never sends it again. Chat and explicit record sharing remain separate.
 
 **CampusRelay’s own board.** The existing browser bridge resolves the second origin and invokes search_board only after consent. Inspect the receipt in Developer. The workspace also retains file imports, calendar export, timers, focus modes and provider settings.
 

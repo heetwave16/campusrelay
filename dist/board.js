@@ -2,7 +2,26 @@ import {studyWindow,isIssueSprint} from './adaptive.js'
 import {extractNotice,CampusStore,iso,shift,personalBrief,validateEntry,cleanEntry,findStudySlots,discoverCourseCodes} from './core.js'
 const key='campusrelay-v3'
 let saved,revision=0,stale=false,unsaved=false
-try{saved=JSON.parse(localStorage.getItem(key)||localStorage.getItem('campusrelay-v2')||'null')}catch{}
+function readWorkspace(raw){
+ if(raw==null)return null
+ const data=JSON.parse(raw)
+ if(!Array.isArray(data?.entries)||!Array.isArray(data.plan)||
+   data.revision!==undefined&&(!Number.isSafeInteger(data.revision)||data.revision<0))
+   throw Error('Invalid workspace')
+ const ids=new Set(data.entries.map(e=>e?.id))
+ if(ids.size!==data.entries.length||data.entries.some(e=>!/^local-[a-z0-9-]{1,80}$/i.test(e?.id)||validateEntry(e))||
+    data.plan.some(id=>!ids.has(id)))throw Error('Damaged workspace')
+ return data
+}
+try{
+ const raw=localStorage.getItem(key)
+ saved=raw==null?JSON.parse(localStorage.getItem('campusrelay-v2')||'null'):readWorkspace(raw)
+}catch(error){
+ if(error.name!=='SecurityError'&&typeof document!=='undefined'){
+  const el=document.querySelector('#storage')
+  if(el){el.hidden=false;el.textContent='Cannot read your saved plan. Check browser storage. Existing data has been left untouched.'}
+ }
+}
 export let day=iso(new Date())
 export function restore(data){
  const entries=[],seen=new Set(),links=new Map()
@@ -47,22 +66,25 @@ export function setWorkspaceMode(mode='default',reason=''){
  if(typeof document!=='undefined')document.dispatchEvent(new Event('campuschange'))
  return {previous,mode:next,reason:workspaceState.reason}
 }
-export function persist(){
+export function persist(rollback){
  let ok=true
  try{
- const previous=JSON.parse(localStorage.getItem(key)||'null')
+ const previous=readWorkspace(localStorage.getItem(key))
  stale=(previous?.revision||0)!==revision
  if(stale)throw Error('Stale tab')
  localStorage.setItem(key,JSON.stringify({entries:store.entries,plan:store.plan,prefs,revision:revision+1}))
  revision++
- }catch{ok=false}
- unsaved=!ok
+ }catch{
+  ok=false
+  if(rollback)rollback()
+ }
+ if(ok||!rollback)unsaved=!ok
  if(typeof document!=='undefined'){
- document.dispatchEvent(new Event('campuschange'))
+ if(ok||!rollback)document.dispatchEvent(new Event('campuschange'))
  const el=document.querySelector('#storage')
  if(el){
    el.hidden=ok
-   el.textContent=ok?'':stale?'Another tab changed your workspace. Export edits before reloading.':'Changes are in this tab only. Export before closing or reloading.'
+   el.textContent=ok?'':stale?'Another tab changed your workspace. Export edits before reloading.':rollback?'Nothing saved. Check browser storage and free space before trying again.':'Changes are in this tab only. Export before closing or reloading.'
  }
  }
  return ok
@@ -79,7 +101,7 @@ if(typeof window!=='undefined'&&window.addEventListener){
   if(e.key!==key&&e.key!==null)return
   const el=document.querySelector('#storage')
   try{
-   const data=JSON.parse(localStorage.getItem(key)||'null')
+   const data=readWorkspace(localStorage.getItem(key))
    if(data?.revision===revision)return
    if(unsaved||data&&(!Number.isSafeInteger(data.revision)||!Array.isArray(data.entries)))throw Error()
    const next=restore(data)

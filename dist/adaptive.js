@@ -72,8 +72,9 @@ function allocate(store,prefs,now,postpone,repack){
    const missed=old&&(old.date<today||old.date===today&&minutes(old.end)<=nowMin)
    const reason=!old?'':missed?'Uncompleted session ended':clash?'Overlaps '+clash.title:
      old.date+old.end>limit?'Deadline moved earlier':old.id===postpone?'You need a later time':
-     old.start<start||old.end>end?'Outside study hours':movable.has(old)?'Making room for an earlier deadline':''
+     old.start<start||old.end>end?'Outside study hours':movable.has(old)&&reserved.some(r=>overlaps(old,r))?'Making room for an earlier deadline':''
    if(old&&!reason){
+    if(movable.has(old))reserved.push(old)
     rows.push({...base,...previous,state:'saved',reason:'Time reserved'})
     continue
    }
@@ -123,6 +124,7 @@ function allocate(store,prefs,now,postpone,repack){
 export function approveWeek(store,prefs,shown,now=new Date(),postpone=''){
  const latest=planWeek(store,prefs,now,postpone)
  if(JSON.stringify(latest)!==JSON.stringify(shown))return false
+ if(latest.some(r=>r.state==='blocked'))return false
  const changes=latest.filter(r=>r.state==='move'||r.state==='new')
  if(!changes.length)return false
  // Stage all records together. A failed validation leaves the original workspace intact.

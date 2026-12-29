@@ -25,6 +25,7 @@ export function academicPayload(text,now=new Date()){
  return normalized(payload)===normalized(source)?payload:''
 }
 export function failureReason(error){
+ if(error?.message==='Cooling down')return 'Model temporarily paused. Try again in 30 seconds'
  if(error?.name==='AbortError')return 'Cancelled'
  if(error?.name==='TimeoutError')return 'Model timed out'
  if(/^HTTP (401|403)$/.test(error?.message))return 'Key rejected or access denied'
@@ -39,11 +40,113 @@ export function modelRequest({base,key,model}){
   const response=await fetch(base.replace(/\/$/,'')+'/chat/completions',{method:'POST',redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',signal,
    headers:{'Content-Type':'application/json',Authorization:'Bearer '+key,...(new URL(base).hostname==='api.anthropic.com'?{'anthropic-dangerous-direct-browser-access':'true'}:{})},
    body:JSON.stringify({model,messages,tools,tool_choice:'required',max_tokens:1400,stream:false})})
-  if(!response.ok)throw Error('HTTP '+response.status)
-  return response.json()
+  if(!response.ok){
+   const error=Error('HTTP '+response.status)
+   if(response.status===429)error.retryAfter=response.headers.get('retry-after')
+   throw error
+  }
+  if(Number(response.headers.get('content-length'))>256000)throw Error('Invalid reply')
+  const body=await response.text()
+  if(body.length>256000)throw Error('Invalid reply')
+  return JSON.parse(body)
  }
 }
-export async function analyzeNotice(text,request,now=new Date(),notify=()=>{},signal=AbortSignal.timeout(45000)){
+// Use successful case durations only. The first few notices use a provisional
+// deadline. No text or calendar values go into latency samples.
+export function noticeTimeout(samples=[]){
+ const sorted=samples.filter(ms=>Number.isFinite(ms)&&ms>0).sort((a,b)=>a-b)
+ if(sorted.length<5)return 12000
+ const p95=sorted[Math.ceil(sorted.length*.95)-1]
+ return Math.min(15000,Math.max(5000,Math.ceil(1.5*p95/1000)*1000))
+}
+
+function delayNotice(ms,signal){
+ signal.throwIfAborted()
+ return new Promise((resolve,reject)=>{
+  const cancel=()=>{clearTimeout(timer);reject(signal.reason)}
+  const timer=setTimeout(()=>{signal.removeEventListener('abort',cancel);resolve()},ms)
+  signal.addEventListener('abort',cancel,{once:true})
+ })
+}
+
+export function noticeError(error){
+ if(/^HTTP [0-9]{3}$/.test(error?.message))return error.message
+ if(error?.name==='TimeoutError')return 'timeout'
+ if(error?.name==='AbortError')return 'cancelled'
+ if(error?.name==='SyntaxError')return 'invalid JSON'
+ if(error?.name==='TypeError')return 'transport'
+ if(error?.message==='Tool limit')return 'invalid arguments'
+ return 'invalid reply'
+}
+
+// A breaker is scoped to a browser tab and provider. A complete tool run resets it.
+export function noticeBreaker(clock=Date.now){
+ let failures=0,until=0
+ return {
+  blocked:()=>until>clock(),
+  backoff:()=>Math.floor(Math.min(1600,300*2**failures)*(0.8+Math.random()*0.4)),
+  failed(){if(++failures>=2)until=clock()+30000},
+  reset(){failures=0;until=0}
+ }
+}
+
+// A retry repeats just the failed read. No planner or storage operation runs here.
+function resilientRequest(request,signal,notify,options){
+ let budget=40000
+ const breaker=options.breaker??noticeBreaker()
+ return async(messages,tools)=>{
+  if(breaker.blocked())throw Error('Cooling down')
+  const stage=tools[0].function.name
+  let retries=0,waits=0
+  while(true){
+   signal.throwIfAborted()
+   if(budget<=0)throw new DOMException('Notice deadline','TimeoutError')
+   // CLI pacing and quota waits are outside the active inference budget.
+   await options.beforeAttempt?.()
+   signal.throwIfAborted()
+   const limit=Math.min(options.timeoutMs??noticeTimeout(),Math.ceil(budget))
+   const attempt=AbortSignal.any([signal,AbortSignal.timeout(limit)])
+   const start=performance.now()
+   let result,error
+   try{
+    result=await request(messages,tools,attempt)
+    attempt.throwIfAborted()
+   }catch(e){error=attempt.aborted?attempt.reason:e}
+   const elapsed=performance.now()-start
+   budget-=elapsed
+   signal.throwIfAborted()
+   notify({attempt:{stage,ms:Math.round(elapsed),timeoutMs:limit,status:error?noticeError(error):'response'}})
+   if(!error)return result
+   if(error.message==='HTTP 429'&&await options.rateLimit?.(error,++waits))continue
+   if(error.message!=='HTTP 503'&&error.name!=='TimeoutError'){breaker.reset();throw error}
+   const delay=breaker.backoff()
+   if(retries||budget<=delay){breaker.failed();throw error}
+   retries++
+   notify({retry:noticeError(error),stage,delay})
+   await delayNotice(delay,signal)
+   budget-=delay
+  }
+ }
+}
+
+// Preserve validated source evidence even if a later tool fails. This wrapper
+// returns a draft only. Callers must explicitly distinguish a local result.
+export async function planNotice(text,request,now=new Date(),notify=()=>{},signal=new AbortController().signal,options={}){
+ let identified
+ try{
+  const records=await analyzeNotice(text,request,now,event=>{
+   if(event.identified)identified=event.identified
+   else notify(event)
+  },signal,options)
+  options.breaker?.reset()
+  return {records,fallback:false}
+ }catch(error){
+  return {records:identified??readNotice(text,now),fallback:true,identified:!!identified,error}
+ }
+}
+
+export async function analyzeNotice(text,request,now=new Date(),notify=()=>{},signal=new AbortController().signal,options={}){
+ const send=resilientRequest(request,signal,notify,options)
  if(!text.trim()||text.length>6000)throw Error('Notice length')
  const source=scrub(text),baseline=readNotice(source,now)
  if(baseline.some(e=>e.category==='Schedule'))throw Error('Timed events stay local')
@@ -54,22 +157,29 @@ export async function analyzeNotice(text,request,now=new Date(),notify=()=>{},si
  for(let turn=0;turn<3;turn++){
   const tools=tasks?[outline]:[identify,ignore]
   signal.throwIfAborted()
-  const res=await request(messages,tools,signal)
+  const res=await send(messages,tools)
   signal.throwIfAborted()
-  notify({usage:res.usage})
-  const msg=res?.choices?.[0]?.message,call=msg?.tool_calls?.[0]
-  if(!Array.isArray(msg?.tool_calls)||msg.tool_calls.length!==1||typeof call?.id!=='string'||!call.id||typeof call.function?.arguments!=='string'||!tools.some(t=>t.function.name===call.function.name))throw Error('Unexpected tool')
+  notify({usage:res?.usage})
+  if(!Array.isArray(res?.choices)||res.choices.length!==1)throw Error('Invalid reply')
+  const msg=res.choices[0]?.message,call=msg?.tool_calls?.[0]
+  if(!Array.isArray(msg?.tool_calls)||msg.tool_calls.length!==1||typeof call?.id!=='string'||!call.id||call.id.length>512||call.type!==undefined&&call.type!=='function'||typeof call.function?.arguments!=='string'||call.function.arguments.length>64000||!tools.some(t=>t.function.name===call.function.name))throw Error('Unexpected tool')
   const name=call.function.name
   notify({tool:name})
-  messages.push({role:'assistant',content:null,tool_calls:[call]})
+  const accepted={id:call.id,type:'function',function:{name,arguments:call.function.arguments}}
+  // Gemini's OpenAI-compatible API can require the original thought signature.
+  const signature=call.extra_content?.google?.thought_signature
+  if(typeof signature==='string'&&signature.length<=128000)accepted.extra_content={google:{thought_signature:signature}}
+  messages.push({role:'assistant',content:null,tool_calls:[accepted]})
   let feedback
   try{
    const args=JSON.parse(call.function.arguments)
+   if(!args||typeof args!=='object'||Array.isArray(args))throw Error()
    if(name==='ignore_noise'){
     if(baseline.length||Object.keys(args).length)throw Error(baseline.length?'work':'invalid')
     return []
    }
    if(name==='identify_work'){
+    if(!baseline.length&&!/\b(?:due|deadline|assignment|exam|submit|essay|project|report|quiz|paper|slides|homework|worksheet|revision|prepare|finish)\b/i.test(source))throw Error()
     if(Object.keys(args).length!==1||!Array.isArray(args.quotes)||!args.quotes.length||args.quotes.length>12)throw Error()
     let offset=0
     const next=args.quotes.map(q=>{
@@ -83,6 +193,7 @@ export async function analyzeNotice(text,request,now=new Date(),notify=()=>{},si
     })
     if(baseline.length&&(baseline.length!==next.length||baseline.some((e,i)=>e.date!==next[i].date||e.dueTime!==next[i].dueTime)))throw Error()
     tasks=baseline.length?baseline:next
+    notify({identified:tasks})
     feedback=tasks.map((e,i)=>({index:i,hasDate:!!e.date,defaultMinutes:e.effort}))
    }else{
     if(Object.keys(args).length!==1||!Array.isArray(args.plans)||args.plans.length!==tasks.length)throw Error()

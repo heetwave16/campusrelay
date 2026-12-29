@@ -76,3 +76,120 @@ test('FIXTURE urgent work changes one session and preserves every other ID and t
  }
  assert.equal(s.plan.length,5)
 })
+
+import {noticeTimeout,noticeBreaker,planNotice} from '../dist/judgment.js'
+import {approveWeek} from '../dist/adaptive.js'
+import {validatedBoardRecords} from '../dist/boundary.js'
+import {searchBoard} from '../docs/peer-data.js'
+import {auditBaseline,summarize} from '../tools/model-eval.mjs'
+
+test('FIXTURE timeout retries the same read once and accepts one outline',async()=>{
+ assert.equal(noticeTimeout([]),12000)
+ assert.equal(noticeTimeout([2210,2700,3100,4050,4800]),8000)
+ assert.equal(noticeTimeout([1,2,3,4,5]),5000)
+ assert.equal(noticeTimeout([100,300,1000,2500,45000]),15000)
+ const q=notices[0][0],events=[],calls=[]
+ const result=await planNotice(q,async(m,t,signal)=>{
+  calls.push(t[0].function.name)
+  if(calls.length===1)await new Promise((_,reject)=>{
+   const id=setTimeout(()=>reject(Error('timer did not abort')),500)
+   signal.addEventListener('abort',()=>{clearTimeout(id);reject(signal.reason)},{once:true})
+  })
+  if(m.length===2)return call('identify_work',{quotes:[q]})
+  return call('outline_work',{plans:[{minutes:180,priority:2,reason:'Start early',steps:['Read']}]})
+ },now,e=>events.push(e),undefined,{timeoutMs:40})
+ assert.equal(result.fallback,false)
+ assert.deepEqual(calls,['identify_work','identify_work','outline_work'])
+ assert.equal(events.filter(e=>e.retry==='timeout').length,1)
+})
+test('FIXTURE outline outage keeps identified tasks, trips breaker, then allows a trial',async()=>{
+ let clock=0,calls=0
+ const breaker=noticeBreaker(()=>clock),q=notices[0][0]
+ const run=()=>planNotice(q,async m=>{
+  calls++
+  if(m.length===2)return call('identify_work',{quotes:[q]})
+  throw Error('HTTP 503')
+ },now,()=>{},undefined,{breaker})
+ for(let i=1;i<=2;i++){
+  const r=await run()
+  assert.ok(r.fallback&&r.identified)
+  assert.equal(r.records[0].effort,180)
+  assert.equal(calls,3*i)
+  const s=new CampusStore(),proposal=stageNotice(s,{},r.records,now)
+  assert.equal(s.entries.length,0)
+  assert.ok(acceptNotice(s,{},proposal,now))
+  assert.equal(acceptNotice(s,{},proposal,now),false)
+  assert.equal(s.plan.length,4)
+ }
+ assert.equal((await run()).error.message,'Cooling down')
+ assert.equal(calls,6)
+ clock+=30001
+ assert.equal(breaker.blocked(),false)
+})
+test('FIXTURE partial tool calls and cancellation cannot erase work or retry a cancelled request',async()=>{
+ const q=notices[0][0]
+ for(const response of [call('outline_work',{plans:[]}),{choices:[{message:{tool_calls:[{}]}}]},null]){
+  const result=await planNotice(q,async m=>m.length===2?call('identify_work',{quotes:[q]}):response,now)
+  assert.ok(result.fallback&&result.identified)
+  assert.equal(result.records[0].detail,q)
+ }
+ const c=new AbortController()
+ let count=0
+ const r=await planNotice(q,async()=>{count++;throw Error('HTTP 503')},now,e=>{if(e.retry)c.abort()},c.signal)
+ assert.equal(count,1)
+ assert.equal(r.error.name,'AbortError')
+})
+test('FIXTURE response counts distinguish invalid, unparsed, missing, recovered and local results',()=>{
+ const row={round:1,model:'gemini-3.1-flash-lite',responses:2,status:'pass',ms:1200}
+ const rows=[{...row,case:1},{...row,case:2,retried:true},{...row,case:3,status:'HTTP 503',responses:0,fallback:true,fallbackVerified:true},{...row,case:4,status:'fail',actual:[]}]
+ const s=summarize(rows,'FIXTURE')
+ assert.deepEqual([s.firstTry,s.afterRetry,s.fallbacks,s.failed,s.notRun],[1,1,1,1,50])
+ const a=auditBaseline([...rows,{...row,case:5,status:'invalid reply'}])
+ assert.equal(a.zeroParsed,1)
+ assert.deepEqual(a.unfinished.slice(0,4).map(r=>r.answer),['no parsed model reply','wrong task, date or effort','invalid reply or tool validation failed','unknown'])
+ assert.throws(()=>auditBaseline([...rows,rows[0]]))
+})
+test('FIXTURE unnamed change requires an existing target and preserves unaffected slots',()=>{
+ const s=new CampusStore()
+ const stage=text=>stageNotice(s,{},prepareNotice(s,readNotice(text,now)),now)
+ assert.ok(stage('Deadline moved to Friday').error)
+ assert.ok(acceptNotice(s,{},stage('Physics project due Friday, 90 min; Quiz due Thursday'),now))
+ const prior=structuredClone(s.entries.filter(e=>e.studyFor))
+ const change=prepareNotice(s,readNotice('Deadline moved to Saturday',now))
+ assert.match(stageNotice(s,{},change,now).error,/Which existing task/)
+ assert.equal(change[0].candidates.length,2)
+ change[0].update=change[0].candidates[0].id
+ change[0].effort=90
+ assert.ok(acceptNotice(s,{},stageNotice(s,{},change,now),now))
+ assert.equal(s.entries.filter(e=>e.category==='Academic').length,2)
+ assert.deepEqual(s.entries.filter(e=>e.studyFor),prior)
+})
+test('FIXTURE ambiguous dates, time zones and midnight wait for one explicit answer',()=>{
+ for(const text of ['Report due next Friday','Report due Friday 3 January 2027','Report due tomorrow midnight','Report due tomorrow 5 pm IST','Report due 2027-01-02T15:00:00Z','Report due 27 December 2026']){
+  const s=new CampusStore(),draft=stageNotice(s,{},readNotice(text,now),now)
+  assert.equal(draft.error?.match(/\?/g)?.length,1,text)
+  assert.equal(acceptNotice(s,{},draft,now),false)
+ }
+ const [task]=readNotice('[09:15] Prof: Physics assignment kal shaam 5 baje 2 ghante',now)
+ assert.deepEqual([task.date,task.dueTime,task.effort],['2026-12-29','17:00',120])
+ for(const text of ['', 'ok lol', 'x'.repeat(6001)])assert.deepEqual(readNotice(text,now),[])
+})
+test('FIXTURE shortfall blocks both weekly and notice writes, including feasible rows',()=>{
+ const s=new CampusStore()
+ const draft=stageNotice(s,{},readNotice('Report due today 10 am, 90 minutes',now),now)
+ assert.deepEqual(draft.rows.map(r=>r.state),['new','blocked'])
+ assert.equal(approveWeek(draft.copy,{},draft.rows,now),false)
+ assert.equal(acceptNotice(s,{},draft,now),false)
+ assert.deepEqual(draft.copy.plan,[])
+ assert.deepEqual(s.entries,[])
+})
+test('FIXTURE board result must match approved filters, repository, number, timestamp and size',async()=>{
+ const issue={html_url:'https://github.com/a/b/issues/9',state:'open',labels:[{name:'good first issue'}],title:'Read docs',updated_at:'2026-12-27T12:00:00Z'}
+ const result=await searchBoard({},async()=>Response.json({items:[issue]}))
+ const validate=r=>validatedBoardRecords(r,'Any','good first issue')
+ assert.equal(validate(result)[0].number,9)
+ for(const obj of [{title:null},{repository:'../b',url:'https://github.com/../b/issues/9'},{number:2},{updatedAt:'bad'},{label:'help wanted'},{url:'javascript:alert(1)'}])
+  assert.throws(()=>validate({...result,records:[{...result.records[0],...obj}]}))
+ for(const obj of [{language:'Rust'},{records:[...result.records,...result.records]},{records:null},{records:Array(13).fill(result.records[0])}])
+  assert.throws(()=>validate({...result,...obj}))
+})

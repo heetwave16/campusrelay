@@ -1,5 +1,5 @@
 import {issueMatches,duration,taskKind,readNotice,prepareNotice,stageNotice,acceptNotice,freeGap} from './notice.js'
-import {analyzeNotice,modelRequest,academicPayload,failureReason} from './judgment.js'
+import {planNotice,noticeTimeout,noticeBreaker,modelRequest,academicPayload,failureReason} from './judgment.js'
 import {planWeek,approveWeek} from './adaptive.js'
 import {day,store,prefs,persist} from './board.js'
 import {iso,shift,minutes,clock,extractNotice,prepareImport,findStudySlots,parseCalendar,parseEml,nextMinute} from './core.js'
@@ -22,7 +22,7 @@ export async function parseDrop(text,name=''){
  if(text.length>2000000)throw Error('Choose a file under 2 MB.')
  if(/BEGIN:VEVENT|BEGIN:VCALENDAR/.test(text))return parseCalendar(text)
  if(/\.eml$/i.test(name)||/^Subject:/im.test(text))return parseEml(text)
- if(/\.json$/i.test(name)||/^\s*[\[{]/.test(text))return readExport('Slack',text,name)
+ if(/\.json$/i.test(name)||/^\s*(?:\{\s*"|\[\s*\{)/.test(text))return readExport('Slack',text,name)
  const e=prepareImport(extractNotice(text))
  e.source||='Pasted notice'
  return {out:e.title?[e]:[],skipped:0}
@@ -209,11 +209,15 @@ export function mountSpace(ui){
  document.addEventListener('relay-cancel',()=>decide(false))
  window.addEventListener('hashchange',()=>{if(!active)decide(false)})
  function commit(action,apply){
-  const before=snapshot()
-  const ok=apply()
-  if(ok){store.version++;remember(before);persist()}
-  engine()?.trace.note('action_receipt',{action,effect:'write',status:ok?'succeeded':'failed',confirmedByUser:true})
-  toast(ok?'Plan updated':'Could not update the plan.')
+  const version=store.version
+  return serializePlan(()=>{
+   if(version!==store.version)return toast('Your plan changed. Review the new time.')
+   const before=snapshot(),previousUndo=undo
+   let ok=apply()
+   if(ok){store.version++;remember(before);ok=savePlan(before,version,previousUndo)}
+   engine()?.trace.note('action_receipt',{action,effect:'write',status:ok?'succeeded':'failed',confirmedByUser:true})
+   toast(ok?'Plan updated':'Could not update the plan.')
+  })
  }
  async function resolveClash(id){
   const e=busy().find(r=>r.id===id)
@@ -270,25 +274,56 @@ export function mountSpace(ui){
   tick()
  }
  let proposal,records=[],undo,controller,trail=[],mode='',expanded=false
+ const timings=new Map(),breakers=new Map(),edited=new Map()
+ let manualText=null
+ const draftKey='campusrelay-notice-draft'
+ let recovery='',recoveryFailed=false
+ try{
+  const text=sessionStorage.getItem(draftKey)
+  if(text&&text.length<=6000)draft=recovery=text
+ }catch{}
+ function forgetDraft(){
+  if(!recovery)return
+  recovery=''
+  recoveryFailed=false
+  try{sessionStorage.removeItem(draftKey)}catch{toast('Could not remove the temporary draft. Close this tab to clear it.')}
+ }
+ function savePlan(before,version,previousUndo,restoreText){
+  return persist(()=>{
+   store.entries=before.entries
+   store.plan=before.plan
+   store.version=version
+   Object.assign(prefs,before.prefs)
+   undo=previousUndo
+   restoreText?.()
+  })
+ }
+ const serializePlan=fn=>navigator.locks?navigator.locks.request('campusrelay-plan',fn):fn()
  const snapshot=()=>({entries:structuredClone(store.entries),plan:[...store.plan],prefs:structuredClone(prefs)})
  function remember(before){
   undo={before,version:store.version,settings:JSON.stringify(prefs)}
  }
  function undoLast(){
   if(!undo||undo.version!==store.version||undo.settings!==JSON.stringify(prefs))return toast('The plan changed. Undo expired.')
+  const before=snapshot(),version=store.version,previousUndo=undo
   const {entries,plan,prefs:old}=undo.before
   store.entries=entries
   store.plan=plan
   Object.assign(prefs,old)
   undo=null
-  ui.change()
-  toast('Restored the previous plan')
+  store.version++
+  toast(savePlan(before,version,previousUndo)?'Restored the previous plan':'Could not save undo. Plan unchanged.')
  }
  function drawProposal(){
   const out=$('notice-result')
   if(!out)return
   proposal=stageNotice(store,prefs,records)
-  if(proposal.error){out.textContent=proposal.error;return}
+  if(proposal.error){
+   out.setAttribute('role','status')
+   out.textContent=proposal.error
+   if(recovery)out.insertAdjacentHTML('beforeend',action('discard-notice','Discard'))
+   return
+  }
   const changes=proposal.rows.filter(r=>r.state!=='saved')
   const blocked=changes.filter(r=>r.state==='blocked')
   const kept=proposal.rows.length-changes.length
@@ -298,7 +333,7 @@ export function mountSpace(ui){
    (r.previous?'<s>'+esc(when(r.previous.date,r.previous.start))+'</s> → ':'')+
    (r.start?'<span>'+esc(when(r.date,r.start)+'–'+r.end)+'</span>':'No slot')+
    (r.previous||!r.start?'<small>'+esc(r.reason)+'</small>':'')+'</div>').join('')+
-   (blocked.length?'<p role="alert">'+blocked.length+' sessions won’t fit. Edit effort, deadline or study hours.</p>':
+   (blocked.length?'<p role="alert">'+(blocked.length*45)+' minutes of study time still needed. Extend your study hours or ask for a later deadline. Reduce work only if the estimate is too high. Nothing saved.</p>'+action('prefs','Edit study hours')+action('discard-notice','Discard'):
     '<div class="foot">'+action('accept-notice','Approve & save privately','solid')+action('discard-notice','Discard')+'</div>')
  }
  function drawRecords(){
@@ -308,7 +343,7 @@ export function mountSpace(ui){
    const conflict=busy().find(x=>intersects(x,e))
    const field=(key,type,label)=>'<label>'+label+'<input data-i="'+i+'" type="'+type+'" data-field="'+key+'" value="'+esc(e[key])+'"></label>'
    return '<div class="notice-item"><b>'+esc(e.title)+'</b>'+
-    (e.candidates?'<label>Matching task <select data-i="'+i+'" data-field="match"><option value="">Choose an action</option>'+e.candidates.map(t=>'<option value="'+esc(t.id)+'">Update '+esc(t.date+' '+(t.dueTime||''))+'</option>').join('')+'<option value="new">Create separately</option></select></label>':e.update?'<small>Update deadline from '+esc(e.previous)+'</small>':e.unmatched?'<strong>No unique match. This will create a new task.</strong>':'')+
+    (e.candidates?'<label>Matching task <select data-i="'+i+'" data-field="match"><option value="">Choose an action</option>'+e.candidates.map(t=>'<option value="'+esc(t.id)+'">Update '+esc(t.title+' · '+t.date+' '+(t.dueTime||''))+'</option>').join('')+(e.moved?'':'<option value="new">Create separately</option>')+'</select></label>':e.update?'<small>Update deadline from '+esc(e.previous)+'</small>':e.unmatched?'<strong>No active task to update.</strong>':'')+
     (conflict?'<strong>Clash with '+esc(conflict.title)+'</strong>':'')+
     '<div class="notice-fields">'+field('date','date','Date')+
     (e.category==='Schedule'?field('start','time','Start')+field('end','time','End'):
@@ -319,7 +354,11 @@ export function mountSpace(ui){
   out.oninput=event=>{
    const {field,i}=event.target.dataset
    if(!field)return
+   if(!edited.has(i))edited.set(i,new Set())
+   const touched=edited.get(i)
+   touched.add(field)
    if(field==='match'){
+    for(const key of ['createNew','update','effort'])touched.add(key)
     const record=records[i],choice=event.target.value
     record.createNew=choice==='new'
     record.update=record.candidates.find(t=>t.id===choice)?.id
@@ -334,44 +373,71 @@ export function mountSpace(ui){
    records[i][field]=field==='effort'?event.target.valueAsNumber:field==='remember'?event.target.checked:event.target.value
    drawProposal()
   }
+  for(const select of out.querySelectorAll('[data-field=match]')){
+   const r=records[select.dataset.i]
+   select.value=r.createNew?'new':r.update||''
+  }
+  for(const box of out.querySelectorAll('[data-field=remember]'))box.checked=!!records[box.dataset.i].remember
   drawProposal()
  }
  async function useModel(){
+  if($('notice-ai').disabled)return
   const agent=engine()
   if(!agent?.byokKey||agent.byokKey==='demo'||!agent.modelOverride)return $('ai-pill')?.click()
   const payload=academicPayload(draft)
   if($('quick-preview').dataset.plain!=='true'||draft.includes(agent.byokKey)||!payload)return toast('Select only academic work, up to 6,000 characters. Remove credentials.')
   const base=agent.userRouter.baseUrl
   const host=new URL(base).host
-  if(!confirm('Send this academic text to '+host+' for estimates and steps? Your saved calendar stays here. Remove private details first. Up to three requests.\n\n'+payload))return
+  const model=agent.modelOverride,provider=host+'/'+model
+  if(breakers.get(provider)?.blocked()){
+   mode='Local planner (non-AI) · Model paused after repeated failures. Try in 30 seconds. Nothing sent this time.'
+   drawRecords()
+   return
+  }
+  if(!confirm('Send this academic text to '+host+' for estimates and steps? Your saved calendar stays here. Remove private details first. Up to three steps. Each can retry once after a timeout or service outage (six requests maximum). Keep a temporary copy in this tab for refresh recovery until you edit, discard or save it.\n\n'+payload))return
   const token=++generation
   controller?.abort()
   controller=new AbortController()
+  recovery=draft
+  try{sessionStorage.setItem(draftKey,draft);recoveryFailed=false}catch{recoveryFailed=true}
   const out=$('quick-preview'),calls=[]
   log('Model request','Academic notice to '+host+' · Saved calendar excluded')
   proposal=null
-  out.innerHTML='Reading tasks… '+action('cancel-ai','Cancel')
+  out.innerHTML=(recoveryFailed?'Refresh recovery unavailable. Keep this tab open. ':'')+'Reading tasks… '+action('cancel-ai','Cancel')
   $('notice-ai').disabled=true
-  try{
-   const result=await analyzeNotice(payload,modelRequest({base,key:agent.byokKey,model:agent.modelOverride}),new Date(),event=>{
-    if(token!==generation||!out.isConnected)return
-    if(event.tool||event.repair){
-     calls.push(event.tool||'Retry invalid result')
-     out.innerHTML=esc(calls.join(' → '))+' '+action('cancel-ai','Cancel')
-     log('Notice planner',calls.at(-1))
-    }
-   },AbortSignal.any([controller.signal,AbortSignal.timeout(45000)]))
+  const samples=timings.get(provider)||[],started=performance.now()
+  let clean=true
+  if(!breakers.has(provider))breakers.set(provider,noticeBreaker())
+  const response=await planNotice(payload,modelRequest({base,key:agent.byokKey,model}),new Date(),event=>{
    if(token!==generation||!out.isConnected)return
-   mode='AI · '+agent.modelOverride+' · Notice sent to '+host+' · 45 min sessions, rounded up'
-   records=prepareNotice(store,result,prefs)
+   if(event.retry||event.repair)clean=false
+   if(event.tool||event.repair||event.retry){
+    calls.push(event.tool||(event.retry?'Retrying '+event.stage+' once ('+event.retry+')':'Correcting an invalid answer'))
+    out.innerHTML=esc(calls.join(' → '))+' '+action('cancel-ai','Cancel')
+    log('Notice planner',calls.at(-1))
+   }
+  },controller.signal,{timeoutMs:noticeTimeout(samples),breaker:breakers.get(provider)})
+  if(token!==generation||!out.isConnected)return
+  if(response.fallback){
+   mode=failureReason(response.error)+' · Local planner (non-AI) · '+(response.error?.message==='Cooling down'?'Nothing sent this time':'Request attempted to '+host)
+   if(response.identified)mode+=' · Kept identified tasks'
+   trail=[...calls,response.identified?'Kept identified tasks':'Local extraction','Estimated effort locally']
+  }else{
+   if(clean)timings.set(provider,[...samples,performance.now()-started].slice(-30))
+   mode='AI · '+model+' · Notice sent to '+host+' · 45 min sessions, rounded up'
    trail=calls
-  }catch(error){
-   if(token!==generation||!out.isConnected)return
-   mode=failureReason(error)+' · Local planner (non-AI) · Request attempted to '+host
-   records=prepareNotice(store,readNotice(draft),prefs)
-   trail=['Local extraction','Estimated effort']
   }
-  if(token===generation&&out.isConnected){$('notice-ai').disabled=false;drawRecords()}
+  if(recoveryFailed)mode+=' · Refresh recovery unavailable. Keep this tab open.'
+  log('Notice planner',response.fallback?failureReason(response.error)+' · Local planner':'Ready for review')
+  const next=prepareNotice(store,response.records,prefs)
+  // The provider never receives local field edits. Preserve them in the review.
+  for(const [i,keys] of edited){
+   if(next[i]?.title!==records[i]?.title)continue
+   for(const key of keys)if(key!=='match')next[i][key]=records[i][key]
+  }
+  records=next
+  $('notice-ai').disabled=false
+  drawRecords()
  }
  async function preview(name=''){
   const token=++generation,start=performance.now()
@@ -379,21 +445,29 @@ export function mountSpace(ui){
   if($('quick-preview'))$('quick-preview').dataset.plain='false'
   controller?.abort()
   records=[]
+  edited.clear()
   proposal=null
   items=[]
   const out=$('quick-preview')
   if(!out)return
+  out.replaceChildren()
+  $('quick-review').disabled=true
+  if(recovery&&draft!==recovery)forgetDraft()
   try{
+   if(!name&&draft.length>6000&&!/BEGIN:VCALENDAR|^Subject:|^\s*(?:\{\s*"|\[\s*\{)/im.test(draft)){
+    out.textContent='This notice exceeds 6,000 characters. Split it into shorter notices. Nothing sent or saved.'
+    return
+   }
    const parsed=await parseDrop(draft.trim(),name)
    if(token!==generation||!out.isConnected)return
    items=parsed.out
-   const plain=!name&&!/BEGIN:VEVENT|BEGIN:VCALENDAR|^Subject:|^\s*[\[{]/im.test(draft)
+   const plain=!name&&!/BEGIN:VEVENT|BEGIN:VCALENDAR|^Subject:|^\s*(?:\{\s*"|\[\s*\{)/im.test(draft)
    out.dataset.plain=String(plain)
    $('notice-ai').hidden=true
    $('notice-ai').disabled=false
    if(plain&&draft.trim()){
     records=prepareNotice(store,readNotice(draft),prefs)
-    mode='Local planner (non-AI) · Nothing sent · 45 min sessions, rounded up'
+    mode='Local planner (non-AI) · '+(recovery?'Draft restored, no automatic resend':'Nothing sent')+' · 45 min sessions, rounded up'
     trail=['Read '+records.length+(records.length===1?' item':' items')]
     if(records.some(r=>r.category==='Academic'))trail.push('Estimated effort')
     $('notice-ai').hidden=!academicPayload(draft)||!engine()?.byokKey
@@ -409,7 +483,7 @@ export function mountSpace(ui){
   if(token===generation&&out.isConnected)$('quick-review').disabled=!items.length
  }
  function dropzone(){
-  const html='<section class="relay-drop"><div class="between"><b>Plan from a notice</b><small>Private by default</small></div><textarea id="quick-text" aria-label="Paste a campus notice" maxlength="12000" rows="2" placeholder="Paste a deadline, class change or assignment here…"></textarea><button type="button" class="line" id="notice-ai" hidden>Estimate with my model</button><div class="foot notice-samples"><span>Try an example</span>'+samples.map(([s],i)=>action('sample:'+i,s,'puck')).join('')+'</div><div id="quick-preview" aria-live="polite"></div><details class="notice-tools"><summary>Import a file, review manually or try a demo</summary><div class="foot"><button class="line" id="quick-review" disabled>Manual review</button><label class="line">Choose file<input class="sr-file" id="quick-file" type="file" accept=".ics,.json,.eml"></label></div></details></section>'
+  const html='<section class="relay-drop"><div class="between"><b>Plan from a notice</b><small>Private by default</small></div><textarea id="quick-text" aria-label="Paste a campus notice" rows="2" placeholder="Paste a deadline, class change or assignment here…"></textarea><button type="button" class="line" id="notice-ai" hidden>Estimate with my model</button><div class="foot notice-samples"><span>Try an example</span>'+samples.map(([s],i)=>action('sample:'+i,s,'puck')).join('')+'</div><div id="quick-preview" aria-live="polite"></div><details class="notice-tools"><summary>Import a file, review manually or try a demo</summary><div class="foot"><button class="line" id="quick-review" disabled>Manual review</button><label class="line">Choose file<input class="sr-file" id="quick-file" type="file" accept=".ics,.json,.eml"></label></div></details></section>'
   if(ui.current()===0)screen.querySelector('.masthead').insertAdjacentHTML('afterend',html)
   else put(html)
   const field=$('quick-text'),box=field.closest('section')
@@ -422,14 +496,25 @@ export function mountSpace(ui){
   field.oninput=()=>{draft=field.value;preview()}
   async function read(file){
    if(!file||file.size>2000000||!/\.(eml|ics|json)$/i.test(file.name))return toast('Choose an ICS, EML or JSON file under 2 MB.')
-   try{draft=await file.text();field.value=draft;preview(file.name)}catch{toast('Could not read this file.')}
+   const token=++generation
+   controller?.abort()
+   try{
+    const text=await file.text()
+    if(token!==generation||!field.isConnected)return
+    field.value=draft=text
+    preview(file.name)
+   }catch{toast('Could not read this file.')}
   }
   $('quick-file').onchange=e=>read(e.target.files[0])
   box.ondragover=e=>{e.preventDefault();box.classList.add('over')}
   box.ondragleave=()=>box.classList.remove('over')
   box.ondrop=e=>{e.preventDefault();box.classList.remove('over');read(e.dataTransfer.files[0])}
   $('quick-review').onclick=()=>{
-   if(items.length===1&&!items[0].providerId)ui.edit({...items[0],shared:false,planned:items[0].category==='Schedule'})
+   if(items.length===1&&!items[0].providerId){
+    manualText=draft
+    ui.edit({...items[0],shared:false,planned:items[0].category==='Schedule'})
+    $('edit')?.closest('dialog')?.addEventListener('close',()=>{manualText=null},{once:true})
+   }
    else if(items.length)ui.review(items)
   }
   preview()
@@ -503,7 +588,8 @@ export function mountSpace(ui){
      (r.blockId?action('complete:'+r.blockId,'Mark complete'):r.state==='blocked'?action('review-task:'+r.taskId,'Review deadline'):'')+'</div></article>'
   }
   html+='</div>'
-  if(pendingRows.length){
+  if(blocked.length)html+='<p role="alert">Short by '+(blocked.length*45)+' minutes in your study window. Review your deadline or extend your hours before approving.</p>'
+  else if(pendingRows.length){
    const n=pendingRows.length
    html+='<footer><p>45 min each · Private. Only proposed changes will be saved.</p><div class="foot">'+
     action('approve-week','Approve '+n+(n===1?' block':' blocks'),'solid')+action('decline-week','Not now')+'</div></footer>'
@@ -525,17 +611,21 @@ export function mountSpace(ui){
   postpone=''
   decide(false)
  })
- document.addEventListener('campussaved',()=>{draft='';items=[];generation++})
+ document.addEventListener('campussaved',()=>{
+  if(manualText!==draft)return
+  controller?.abort()
+  forgetDraft();draft='';items=[];generation++;manualText=null
+ })
  function approve(){
-  const before=snapshot()
+  const before=snapshot(),version=store.version,previousUndo=undo
   const accepted=approveWeek(store,prefs,week,new Date(),postpone)
   postpone=''
   if(!accepted){updateWeek(true);return toast('Times changed. Review the new plan.')}
   engine()?.trace.note('consent',{action:'adaptive_plan',decision:'approved'})
   remember(before)
-  const durable=persist()
-  engine()?.trace.note('action_receipt',{action:'adaptive_plan',effect:'write',status:'succeeded',confirmedByUser:true})
-  toast(durable?'Saved private study blocks':'Plan updated in this tab only')
+  const durable=savePlan(before,version,previousUndo)
+  engine()?.trace.note('action_receipt',{action:'adaptive_plan',effect:'write',status:durable?'succeeded':'failed',confirmedByUser:true})
+  toast(durable?'Saved private study blocks':'Nothing saved. Check browser storage.')
  }
  function paint(i,d){
   if(active&&location.hash!=='#workspace/'+views[i])history.pushState(null,'','#workspace/'+views[i])
@@ -593,7 +683,7 @@ export function mountSpace(ui){
    case 'dismiss':cmd.close();break
    case 'sample':$('quick-text').value=draft=samples[id][1];preview();break
    case 'cancel-ai':controller?.abort();break
-   case 'undo-plan':undoLast();break
+   case 'undo-plan':await serializePlan(()=>{if(button.isConnected)undoLast()});break
    case 'forget':case 'forget-hours':{
     const before=snapshot()
     if(type==='forget')delete prefs.estimates[id]
@@ -602,21 +692,35 @@ export function mountSpace(ui){
    }
    case 'discard-notice':draft='';$('quick-text').value='';preview();break
    case 'accept-notice':{
-    const before=snapshot()
-    if(!proposal||!acceptNotice(store,prefs,proposal)){drawProposal();toast('Plan changed. Review again.');break}
-    remember(before)
-    log('Approved','Local plan only · No external calendar write')
-    draft='';items=[];generation++;postpone='';declinedVersion=-1
-    engine()?.trace.note('consent',{action:'notice_plan',decision:'approved'})
-    const ok=persist()
-    if(ui.current()!==0)navigate(0)
-    $('adaptive-week')?.scrollIntoView({block:'nearest'})
-    toast(ok?'Saved privately · Undo in your plan':'Saved only in this tab')
+    if(!button.isConnected||button.disabled||!proposal?.copy||!draft||draft!==$('quick-text')?.value)return
+    button.disabled=true
+    const reviewed=proposal
+    await serializePlan(()=>{
+     if(!button.isConnected||reviewed!==proposal||draft!==$('quick-text')?.value)return
+     const before=snapshot(),version=store.version,previousUndo=undo
+     if(!acceptNotice(store,prefs,reviewed)){drawProposal();toast('Plan changed. Review again.');return}
+     remember(before)
+     const submitted=draft
+     proposal=null
+     draft='';items=[];generation++;postpone='';declinedVersion=-1
+     engine()?.trace.note('consent',{action:'notice_plan',decision:'approved'})
+     const ok=savePlan(before,version,previousUndo,()=>{draft=submitted})
+     if(!ok){
+      drawProposal()
+      log('Nothing saved','Check browser storage or review changes from another tab')
+      return toast('Nothing saved. Your notice is still here.')
+     }
+     forgetDraft()
+     log('Approved','Local plan only · No external calendar write')
+     if(ui.current()!==0)navigate(0)
+     $('adaptive-week')?.scrollIntoView({block:'nearest'})
+     toast('Saved privately · Undo in your plan')
+    })
     break
    }
    case 'gap-board':navigate(3);await scout();break
    case 'prefs':document.querySelector('.rail [data-do=settings]').click();break
-   case 'approve-week':approve();break
+   case 'approve-week':await serializePlan(()=>{if(button.isConnected)approve()});break
    case 'plan-export':screen.querySelector('[data-do=export]')?.click();break
    case 'review-task':ui.edit(store.entries.find(e=>e.id===id),true);break
    case 'later':

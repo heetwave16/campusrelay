@@ -95,6 +95,7 @@ export function protect(engine,ref,prompt=ask,showMatches=matchLocally){
      if(used||request.user_message.text!==ticket.text)throw Error('Consent does not cover this request')
      used=true
      const response=await session.invoke({user_message:{type:request.user_message.type,text:ticket.text},sly_data:ticket.tags,chat_filter:{chat_filter_type:'MINIMAL'}},options)
+     if(typeof response?.result?.text!=='string'||response.result.text.length>16000)throw Error('Invalid board reply')
      response.result.text=scrub(response.result.text)
      showMatches(response.result.text)
      return response
@@ -140,6 +141,24 @@ export function monitor(engine,ref){
 }
 
 // Run the peer's read-only tool directly. No inference or agent execution is claimed.
+// Only pass validated fields to the planner, never the peer's entire object.
+export function validatedBoardRecords(result,language,label){
+ const validDate=value=>typeof value==='string'&&value.length<=32&&Number.isFinite(Date.parse(value))
+ if(result?.ok!==true||!validTopic(language+' | '+label)||result.language!==language||result.label!==label||
+    !validDate(result.checkedAt)||typeof result.partial!=='boolean'||!Array.isArray(result.records)||result.records.length>12)
+  throw Error('Invalid board reply')
+ const seen=new Set()
+ return result.records.map(record=>{
+  const {title,repository,number,url,updatedAt}=record||{}
+  if(typeof title!=='string'||!scrub(title).trim()||title.length>240||typeof repository!=='string'||
+     !/^[\w.-]{1,100}\/[\w.-]{1,100}$/.test(repository)||repository.split('/').some(x=>x==='.'||x==='..')||
+     !Number.isSafeInteger(number)||number<1||url!=='https://github.com/'+repository+'/issues/'+number||
+     record.label!==label||!validDate(updatedAt)||seen.has(url))throw Error('Invalid board record')
+  seen.add(url)
+  return {title:scrub(title).trim(),repository,number,url,updatedAt,label}
+ })
+}
+
 export function mountBoard(engine,ref){
  if(!ref)return
  const peer=new URL(ref)
@@ -152,6 +171,7 @@ export function mountBoard(engine,ref){
    const language=select.value,label='good first issue',requestText=language+' | '+label
    button.disabled=true
    output.textContent=''
+   document.dispatchEvent(new CustomEvent('relay-issues',{detail:[]}))
    matchLocally('')
    try{
      const decision=await engine.requestConsent({kind:'network',peerOrigin:peer.host,requestText,direct:true})
@@ -164,10 +184,14 @@ export function mountBoard(engine,ref){
      if(entry?.effect!=='read'||entry.availability!=='bridge'||entry.slyData.reads.length)throw Error('Unexpected board policy')
      const plan=engine.actions.prepare({kind:'action',action,arguments:{language,label}})
      const [receipt]=await engine.actions.execute(plan,async()=>true,crypto.randomUUID())
-     engine.trace.note('action_receipt',{origin:peer.host,action:'search_board',effect:'read',status:receipt.result?.ok?'succeeded':'failed'})
      engine.trace.note('sly_data_filter',{peerOrigin:peer.host,allowedKeys:[],withheldKeys:Object.keys(engine.slyData)})
-     if(!receipt.result?.ok)throw Error('Search unavailable')
-     const records=receipt.result.records.filter(r=>/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/[1-9]\d*$/.test(r.url)).slice(0,3)
+     if(receipt.result?.ok===false&&typeof receipt.result.error==='string'&&receipt.result.error.startsWith('GitHub limited')){
+      engine.trace.note('action_receipt',{origin:peer.host,action:'search_board',effect:'read',status:'failed'})
+      output.textContent='Public search rate limit reached. Wait a minute and try again. Your plan is unchanged.'
+      return
+     }
+     const records=validatedBoardRecords(receipt.result,language,label).slice(0,3)
+     engine.trace.note('action_receipt',{origin:peer.host,action:'search_board',effect:'read',status:'succeeded'})
      output.textContent=records.length?'Public issues · verify availability on GitHub':'No open issues returned.'
      for(const record of records){
        const a=document.createElement('a')
@@ -176,7 +200,9 @@ export function mountBoard(engine,ref){
      }
      document.dispatchEvent(new CustomEvent('relay-issues',{detail:records}))
      matchLocally(records.map(r=>r.url).join(' '))
-   }catch{output.textContent='Board unavailable. Check the peer address, browser permissions and GitHub rate limit.'}
+   }catch{
+     engine.trace.note('action_receipt',{origin:peer.host,action:'search_board',effect:'read',status:'failed'})
+     output.textContent='Board unavailable. Your plan is unchanged. Check the peer address, browser permissions and GitHub rate limit.'}
    finally{button.disabled=false}
  }
 }

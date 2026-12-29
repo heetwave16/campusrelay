@@ -1,5 +1,7 @@
 # CampusRelay verification · 28 December 2026
 
+> Historical run. See the [29 December release report](RELEASE_REPORT.md) for the current candidate, baseline audit and verification counts.
+
 **Release decision — NO-GO.** The feature branch works locally. Authenticated inference, the released build and the recorded entry still need verification. See the [release checklist](GO_NO_GO.md).
 
 ## What the evidence means
@@ -30,7 +32,7 @@ Run with Node 22+ and GEMINI_API_KEY already in the process environment. Never p
 node tools/model-eval.mjs
 ```
 
-Each round uses fresh state for each case. The harness checks the expected dates, time, explicit effort, tool path, update identity, refusal of bad drafts and private, conflict-free blocks before cutoff. It cannot grade the pedagogical quality of a proposed step. The summary reports answered cases, missing runs, all-three successes, end-to-end latency and [standard text list-price estimates](https://ai.google.dev/gemini-api/docs/pricing) at $0.25 input and $1.50 output per million tokens. Missing usage gives no total. Actual billing may differ. It stops on authorization, billing, rate-limit or initial transport failures. Each case allows up to three requests over 45 seconds. No automatic paid fallback.
+Each round uses fresh state for each case. The harness checks the expected dates, time, explicit effort, tool path, update identity, refusal of bad drafts and private, conflict-free blocks before cutoff. It cannot grade the pedagogical quality of a proposed step. The summary reports answered cases, missing runs, all-three successes, end-to-end latency and [standard text list-price estimates](https://ai.google.dev/gemini-api/docs/pricing) at $0.25 input and $1.50 output per million tokens. Missing usage gives no total. Actual billing may differ. It stops on authorization, billing, rate-limit or initial transport failures. The current runner allows up to three tool turns with one retry per turn for timeouts and 503s, within 40 seconds of active inference. Batch pacing and bounded quota waits are separate. No automatic paid fallback.
 
 ## Reproduce the local run
 
