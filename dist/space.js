@@ -298,7 +298,29 @@ export function mountSpace(ui){
    restoreText?.()
   })
  }
- const serializePlan=fn=>navigator.locks?navigator.locks.request('campusrelay-plan',fn):fn()
+ // A second tab can hold the write lock. Keep the page open until the
+ // operation finishes, and never replay an approval after a lock timeout.
+ async function serializePlan(fn,button){
+  if(!navigator.locks)return fn()
+  const warn=event=>{event.preventDefault();event.returnValue=true}
+  const label=button?.textContent
+  if(button){button.disabled=true;button.textContent='Saving…'}
+  window.addEventListener('beforeunload',warn)
+  toast('Saving privately…')
+  let acquired=false
+  try{
+   await navigator.locks.request('campusrelay-plan',{signal:AbortSignal.timeout(5000)},()=>{
+    acquired=true
+    return fn()
+   })
+  }catch(error){
+   if(acquired)throw error
+   toast('Could not save. Check the other tab and try again.')
+  }finally{
+   window.removeEventListener('beforeunload',warn)
+   if(button?.isConnected){button.disabled=false;button.textContent=label}
+  }
+ }
  const snapshot=()=>({entries:structuredClone(store.entries),plan:[...store.plan],prefs:structuredClone(prefs)})
  function remember(before){
   undo={before,version:store.version,settings:JSON.stringify(prefs)}
@@ -683,7 +705,7 @@ export function mountSpace(ui){
    case 'dismiss':cmd.close();break
    case 'sample':$('quick-text').value=draft=samples[id][1];preview();break
    case 'cancel-ai':controller?.abort();break
-   case 'undo-plan':await serializePlan(()=>{if(button.isConnected)undoLast()});break
+   case 'undo-plan':await serializePlan(()=>{if(button.isConnected)undoLast()},button);break
    case 'forget':case 'forget-hours':{
     const before=snapshot()
     if(type==='forget')delete prefs.estimates[id]
@@ -693,7 +715,6 @@ export function mountSpace(ui){
    case 'discard-notice':draft='';$('quick-text').value='';preview();break
    case 'accept-notice':{
     if(!button.isConnected||button.disabled||!proposal?.copy||!draft||draft!==$('quick-text')?.value)return
-    button.disabled=true
     const reviewed=proposal
     await serializePlan(()=>{
      if(!button.isConnected||reviewed!==proposal||draft!==$('quick-text')?.value)return
@@ -715,12 +736,12 @@ export function mountSpace(ui){
      if(ui.current()!==0)navigate(0)
      $('adaptive-week')?.scrollIntoView({block:'nearest'})
      toast('Saved privately · Undo in your plan')
-    })
+    },button)
     break
    }
    case 'gap-board':navigate(3);await scout();break
    case 'prefs':document.querySelector('.rail [data-do=settings]').click();break
-   case 'approve-week':await serializePlan(()=>{if(button.isConnected)approve()});break
+   case 'approve-week':await serializePlan(()=>{if(button.isConnected)approve()},button);break
    case 'plan-export':screen.querySelector('[data-do=export]')?.click();break
    case 'review-task':ui.edit(store.entries.find(e=>e.id===id),true);break
    case 'later':

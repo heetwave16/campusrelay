@@ -19,6 +19,7 @@ try{
  await p.goto('http://127.0.0.1:8787/#workspace/brief')
  await p.fill('#quick-text','Private lab tomorrow 10:00–10:45')
  await p.click('[data-relay=accept-notice]')
+ await p.waitForFunction(()=>JSON.parse(localStorage.getItem('campusrelay-v3'))?.revision===1)
  await p.click('#ai-pill')
  await p.fill('#ns-key','AIza'+crypto.randomUUID())
  await p.waitForFunction(()=>document.querySelector('#ns-model').value==='flash-dynamic')
@@ -37,6 +38,7 @@ try{
  assert.equal(await p.locator('.proposal-row').count(),2)
  assert.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('campusrelay-v3')).plan.length),1)
  await p.click('[data-relay=accept-notice]')
+ await p.waitForFunction(()=>JSON.parse(localStorage.getItem('campusrelay-v3'))?.revision===2)
  assert.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('campusrelay-v3')).plan.length),3)
  console.log('Fixture model consent, privacy, two tool calls and approval passed')
 }finally{await browser.close()}
