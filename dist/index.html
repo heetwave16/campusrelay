@@ -6,6 +6,7 @@
   <meta name="description" content="Paste a campus notice, plan study sessions around private commitments and review changes before saving.">
   <script>if(location.hash.startsWith('#workspace'))document.documentElement.classList.add('opening-workspace')</script>
   <meta name="theme-color" content="#f5f4f0">
+  <link rel="modulepreload" fetchpriority="high" href="app.js">
   <link rel="modulepreload" href="space.js">
   <link rel="modulepreload" href="core.js">
   <link rel="modulepreload" href="notice.js">
@@ -17,11 +18,11 @@
   <link rel="modulepreload" href="providers.js">
   <link rel="modulepreload" href="runtime/mcp.js">
   <link rel="modulepreload" href="peer-config.js">
-  <link rel="modulepreload" href="site.js">
-  <link rel="modulepreload" href="boundary.js">
-  <link rel="modulepreload" href="runtime/index.js">
-  <link rel="modulepreload" href="runtime/engine.js">
-  <link rel="modulepreload" href="runtime/ui.js">
+  <link rel="modulepreload" fetchpriority="low" href="site.js">
+  <link rel="modulepreload" fetchpriority="low" href="boundary.js">
+  <link rel="modulepreload" fetchpriority="low" href="runtime/index.js">
+  <link rel="modulepreload" fetchpriority="low" href="runtime/engine.js">
+  <link rel="modulepreload" fetchpriority="low" href="runtime/ui.js">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
 <title>CampusRelay · Student workspace</title>
   <link rel="stylesheet" href="assistant.css">
