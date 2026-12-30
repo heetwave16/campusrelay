@@ -117,7 +117,7 @@ export function mountSpace(ui){
   })
  }
  if(engine())wire()
- else document.addEventListener('relay-ready',wire,{once:true})
+ else document.addEventListener('relay-ready',()=>{wire();updateWeek(true)},{once:true})
 
  const cmd=document.createElement('dialog')
  cmd.className='relay-command'
@@ -352,6 +352,7 @@ export function mountSpace(ui){
   const kept=proposal.rows.length-changes.length
   const summary=changes.length+' session'+(changes.length===1?'':'s')+' to review'+(kept?' · '+kept+' unchanged':'')
   out.innerHTML='<small>'+esc(trail.join(' → '))+' → Checked calendar locally</small><strong>'+summary+'</strong>'+
+   records.filter(r=>r.update).map(r=>'<p>'+esc(r.title)+' · Deadline '+esc(r.previous)+' → '+esc(r.date+' '+(r.dueTime||''))+'</p>').join('')+
    changes.map(r=>'<div class="proposal-row"><b>'+esc(r.step||r.title+(r.count>1?' · '+(r.index+1)+'/'+r.count:''))+'</b> '+
    (r.previous?'<s>'+esc(when(r.previous.date,r.previous.start))+'</s> → ':'')+
    (r.start?'<span>'+esc(when(r.date,r.start)+'–'+r.end)+'</span>':'No slot')+
@@ -431,20 +432,29 @@ export function mountSpace(ui){
   const out=$('quick-preview'),calls=[]
   log('Model request','Academic notice to '+host+' · Saved calendar excluded')
   proposal=null
-  out.innerHTML=(recoveryFailed?'Refresh recovery unavailable. Keep this tab open. ':'')+'Reading tasks… '+action('cancel-ai','Cancel')
+  out.innerHTML='<div class="notice-progress"><div><strong role="status">Reading your notice…</strong> <span aria-live="off">0 s</span></div>'+
+   '<p>Only the approved text goes to '+esc(host)+'. Your calendar stays here. Nothing saved to your plan.</p>'+
+   (recoveryFailed?'<p>Refresh recovery unavailable. Keep this tab open.</p>':'')+action('cancel-ai','Cancel AI and plan locally')+'</div>'
+  const step=out.querySelector('.notice-progress strong'),clock=out.querySelector('.notice-progress span')
   $('notice-ai').disabled=true
   const samples=timings.get(provider)||[],started=performance.now()
   let clean=true
   if(!breakers.has(provider))breakers.set(provider,noticeBreaker())
+  const tick=setInterval(()=>{
+   if(token!==generation||!clock.isConnected)return clearInterval(tick)
+   const seconds=Math.floor((performance.now()-started)/1000)
+   clock.textContent=seconds+' s'+(seconds>=8?' · You can switch to local planning now':'')
+  },1000)
   const response=await planNotice(payload,modelRequest({base,key:agent.byokKey,model}),new Date(),event=>{
    if(token!==generation||!out.isConnected)return
    if(event.retry||event.repair)clean=false
    if(event.tool||event.repair||event.retry){
     calls.push(event.tool||(event.retry?'Retrying '+event.stage+' once ('+event.retry+')':'Correcting an invalid answer'))
-    out.innerHTML=esc(calls.join(' → '))+' '+action('cancel-ai','Cancel')
+    step.textContent=event.retry?'Service interrupted. Retrying once…':event.repair?'Checking an incomplete answer again…':
+     event.tool==='identify_work'?'Checking tasks and estimating study time…':'Checking the response…'
     log('Notice planner',calls.at(-1))
    }
-  },controller.signal,{timeoutMs:noticeTimeout(samples),breaker:breakers.get(provider)})
+  },controller.signal,{timeoutMs:noticeTimeout(samples),breaker:breakers.get(provider)}).finally(()=>clearInterval(tick))
   if(token!==generation||!out.isConnected)return
   if(response.fallback){
    mode=failureReason(response.error)+' · Local planner (non-AI) · '+(response.error?.message==='Cooling down'?'Nothing sent this time':'Request attempted to '+host)
@@ -605,7 +615,7 @@ export function mountSpace(ui){
   if(issues[0]?.until){
    const gap=freeGap(store,prefs)
    suggestions=issues.map(c=>gap&&gap.date<=c.until?gap:null)
-   list.innerHTML='<p class="data-receipt">Deadline Desk · Free English-language hackathons on Devpost. Review the organizer’s rules and deadline before entering. Times use your device time zone.</p>'+issues.map((c,i)=>{
+   list.innerHTML='<p class="data-receipt">Deadline Desk received only the filters “hackathon” and “English”. Your calendar stayed here. Free English-language hackathons on Devpost. Review the organizer’s rules and deadline before entering. Times use your device time zone.</p>'+issues.map((c,i)=>{
     const g=suggestions[i]
     return '<article><a target="_blank" rel="noopener noreferrer" href="'+esc(c.url)+'">'+esc(c.title)+' ↗</a><small>Listed deadline · '+esc(new Date(c.deadline).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}))+'</small><small>'+(c.stale?'May be outdated · ':'')+'Last checked '+esc(c.checked)+'</small><small>'+esc(g?g.date+' · '+g.start+'–'+g.end:'No 45-minute gap before the closing day this week')+'</small>'+(g?action('stage:'+i,'Review rules for 45 min'):'')+'</article>'
    }).join('')
@@ -648,6 +658,12 @@ export function mountSpace(ui){
    add(panel,'<div class="foot">Draft set aside.'+action('restore-week','Review plan')+'</div>')
    return
   }
+  const saved=week.filter(r=>r.state==='saved').length
+  if(saved)add(panel,'<p class="week-impact">'+saved*45+' min reserved · '+saved+' session'+(saved===1?'':'s')+(moved.length?' unchanged · '+moved.length+' to move':'')+'</p>')
+  const gap=!pendingRows.length&&!blocked.length&&freeGap(store,prefs)
+  if(gap&&$('lookup-board')&&!$('lookup-board').hidden)add(panel,'<div class="week-gap"><div><strong>'+esc(when(gap.date,gap.start)+'–'+gap.end)+' is free</strong>'+
+   '<p>Use 45 min to explore. You approve the search first. Your calendar stays here.</p></div><div class="foot">'+
+   action('gap-contest','Find a hackathon','solid')+action('gap-board','Find a good first issue')+'</div></div>')
   let html='<div class="week-items">'
   for(const r of week){
    const old=r.previous
@@ -668,8 +684,6 @@ export function mountSpace(ui){
     action('approve-week','Approve '+n+(n===1?' block':' blocks'),'solid')+action('decline-week','Not now')+'</div></footer>'
   }else if(!blocked.length)html+='<footer><p>Miss a session or add a clash and a new time will appear here.</p>'+action('plan-export','Export calendar')+'</footer>'
   if(postpone)html+='<div class="foot keep-original">'+action('keep-week','Keep original time')+'</div>'
-  const gap=!pendingRows.length&&!blocked.length&&freeGap(store,prefs)
-  if(gap&&$('lookup-board'))html+='<footer><p>'+esc(when(gap.date,gap.start)+'–'+gap.end)+' is free. Choose a 45-minute activity.</p>'+action('gap-board','Find a good first issue','solid')+action('gap-contest','Find a hackathon')+'</footer>'
   add(panel,html)
   if(moved.length)pulse(panel)
   log('Local planner',pendingRows.length+' proposed · '+Math.ceil(performance.now()-started)+' ms')
@@ -785,7 +799,7 @@ export function mountSpace(ui){
      forgetDraft()
      log('Approved','Local plan only · No external calendar write')
      if(ui.current()!==0)navigate(0)
-     $('adaptive-week')?.scrollIntoView({block:'nearest'})
+     $('adaptive-week')?.scrollIntoView({block:'start'})
      toast('Saved privately · Undo in your plan')
     },button)
     break

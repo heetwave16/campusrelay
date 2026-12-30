@@ -1,6 +1,6 @@
 # CampusRelay | A study week that adjusts when a class moves
 
-**Draft for review.** Verify the [release checklist](GO_NO_GO.md) before publishing. The links below point to the existing public sites. The recovered feature branch has not been released there.
+**Draft for review.** Verify the [release checklist](GO_NO_GO.md) before publishing. The links below point to the existing public sites. Verify the startup and import fixes on the public build before filming.
 
 ## The problem
 
@@ -30,6 +30,7 @@ During the challenge I expanded a one-block planner into a workload review, chan
 
 ## Evidence and limits
 
+- **FIXTURE** — One three-hour notice produced four 45-minute sessions. A lab displaced one. The other three kept their times and the student could undo the change.
 - **FIXTURE** — The local browser flow and scripted model tests passed with synthetic notices. English phrasing and renamed assignments can still require manual correction.
 - **LIVE** — A local Chromium session contacted Deadline Desk directly. Two public listings passed local filtering. Both showed freshness warnings. Availability can change.
 - **LIVE** — Gemini passed 53 of 54 synthetic notice trials, including ten recovered by retry. In one trial the model timed out twice and the local planner produced a verified draft. These results measure notice handling only.

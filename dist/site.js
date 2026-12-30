@@ -4,30 +4,25 @@ import { boot } from './runtime/index.js';
 import { buildSlyContext } from './board.js';
 
 const status = document.getElementById('assistant-status');
-try {
-  const siteBase = new URL('./', import.meta.url).href;
-  const { engine } = await boot('#agent-app', {
-    originUrl: siteBase,
-    sandboxWorkerUrl: new URL('runtime/sandbox-worker.js', siteBase).href,
-  });
-  const syncSly = () => {
-    const ctx = buildSlyContext();
-    for (const [k, v] of Object.entries(ctx)) engine.slyData[k] = v;
-  };
-  syncSly();
-  globalThis.__campusLinks = engine.top.network.config.links || {};
-  const peer = globalThis.__campusLinks.opportunity_board;
-  if (peer && !engine.top.manifest.allowed_peers.includes(new URL(peer).origin)) throw Error('Invalid peer');
-  protect(engine,peer);
-  monitor(engine,peer);
-  receipts(engine);
-  mountBoard(engine,peer);
-  document.addEventListener('campuschange', syncSly);
-  status.textContent = engine.byokKey ? 'Agent network loaded. Your saved provider is selected.'
-    : 'Agent network loaded. Find first issues without a key or open AI model settings for chat.';
-  if (!peer) status.append(' Board link unavailable. Reload to retry.');
-} catch (error) {
-  status.textContent = 'The agent runtime could not start. Your dashboard is still available.';
-  console.error(error);
-}
-if(window.__nsweb)document.dispatchEvent(new Event('relay-ready'))
+const siteBase = new URL('./', import.meta.url).href;
+const { engine } = await boot('#agent-app', {
+  originUrl: siteBase,
+  sandboxWorkerUrl: new URL('runtime/sandbox-worker.js', siteBase).href,
+});
+const syncSly = () => {
+  const ctx = buildSlyContext();
+  for (const [k, v] of Object.entries(ctx)) engine.slyData[k] = v;
+};
+syncSly();
+globalThis.__campusLinks = engine.top.network.config.links || {};
+const peer = globalThis.__campusLinks.opportunity_board;
+if (peer && !engine.top.manifest.allowed_peers.includes(new URL(peer).origin)) throw Error('Invalid peer');
+protect(engine,peer);
+monitor(engine,peer);
+receipts(engine);
+mountBoard(engine,peer);
+document.addEventListener('campuschange', syncSly);
+status.textContent = engine.byokKey ? 'Agent network loaded. Your saved provider is selected.'
+  : 'Agent network loaded. Find first issues without a key or open AI model settings for chat.';
+if (!peer) status.append(' Board link unavailable. Reload to retry.');
+document.dispatchEvent(new Event('relay-ready'))

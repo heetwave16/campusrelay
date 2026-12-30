@@ -248,7 +248,9 @@ fieldset.ns-w-row{min-width:0;margin:0;padding:0;border:0}
 .ns-msg.bot{align-self:flex-start;background:var(--ns-msgbg,#f1f3f5)}
 .ns-turn-status{display:flex;align-items:center;gap:8px;max-width:min(85%,680px);min-width:0;white-space:normal;color:var(--ns-muted,#666)}
 .ns-turn-status-spinner{width:12px;height:12px;flex:0 0 12px;border:2px solid var(--ns-primary,#2563eb);border-top-color:transparent;border-radius:50%;animation:ns-spin .8s linear infinite}
-.ns-turn-status-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.ns-turn-status-text{min-width:0;overflow-wrap:anywhere;white-space:normal;font-size:13px}
+.ns-wait-time{flex:none;font-size:12px;font-variant-numeric:tabular-nums}
+@media(prefers-reduced-motion:reduce){.ns-turn-status-spinner{animation:none}}
 .ns-inputbar{display:flex;flex-wrap:wrap;gap:8px;padding:10px;border-top:1px solid var(--ns-border,#e2e2e2)}
 .ns-inputbar input{flex:1 1 220px;min-width:0;padding:8px 10px;border:1px solid var(--ns-border,#ccc);border-radius:8px;font-size:14px}
 .ns-inputbar button{padding:8px 16px;background:var(--ns-primary,#2563eb);color:#fff;border:0;border-radius:8px;cursor:pointer;font-weight:600}
@@ -758,21 +760,27 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
 
   // --- transient turn status + generative UI (CRUSE widgets) -----------------
   let currentBot = null;
-  let turnStatus = null;
+  let turnStatus = null, waitTimer;
   const turnStatusController = createTurnStatusController({
     show(text, event) {
       if (!turnStatus) {
         turnStatus = document.createElement("div");
         turnStatus.className = "ns-msg bot ns-turn-status";
-        turnStatus.setAttribute("role", "status");
-        turnStatus.setAttribute("aria-live", "polite");
-        turnStatus.setAttribute("aria-atomic", "true");
         const spinner = document.createElement("span");
         spinner.className = "ns-turn-status-spinner";
         spinner.setAttribute("aria-hidden", "true");
         const copy = document.createElement("span");
         copy.className = "ns-turn-status-text";
-        turnStatus.append(spinner, copy);
+        copy.setAttribute("role", "status");
+        const elapsed = document.createElement("span");
+        elapsed.setAttribute("aria-hidden", "true");
+        elapsed.className = "ns-wait-time";
+        const start = performance.now();
+        waitTimer = setInterval(() => {
+          if (!elapsed.isConnected) return clearInterval(waitTimer);
+          elapsed.textContent = Math.floor((performance.now() - start) / 1000) + " s";
+        }, 1000);
+        turnStatus.append(spinner, copy, elapsed);
         msgs.appendChild(turnStatus);
       }
       turnStatus.dataset.statusType = event.type;
@@ -780,6 +788,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
       msgs.scrollTop = msgs.scrollHeight;
     },
     hide() {
+      clearInterval(waitTimer);
       turnStatus?.remove();
       turnStatus = null;
     },
@@ -1057,7 +1066,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     const ev = e.detail;
     if (ev.phase === "start") {
       switch (ev.kind) {
-        case "run": for (const k of nodeStatus.keys()) nodeStatus.set(k, "idle"); setActive(localHost, "Planning your trip…"); break;
+        case "run": for (const k of nodeStatus.keys()) nodeStatus.set(k, "idle"); setActive(localHost, "Reading your request…"); break;
         case "remote_fetch":
           ensureRemoteNode(ev.peerOrigin, { network: ev.network, url: ev.url });
           setActive(ev.peerOrigin, `Loading ${labelOf(ev.peerOrigin)}…`);
@@ -1068,7 +1077,8 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
           break;
         case "mcp_call": setActive(ev.peerOrigin, `Asking ${labelOf(ev.peerOrigin)}…`); break;
         case "rest_call": statusText.textContent = `Checking ${labelOf(ev.origin)} systems…`; break;
-        case "tool_call": statusText.textContent = `Running ${ev.tool}…`; break;
+        case "tool":
+        case "tool_call": statusText.textContent = "Checking " + String(ev.tool || "available information").replace(/^website_/, "").replaceAll("_", " ") + "…"; break;
         case "model_call": if (nodeMeta.has(ev.origin)) setActive(ev.origin, ev.origin === localHost ? "Thinking…" : undefined); break;
         default: break;
       }
@@ -1088,7 +1098,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     } else if (ev.phase === "end" && ev.kind === "run") {
       for (const k of nodeStatus.keys()) if (nodeStatus.get(k) === "active") nodeStatus.set(k, "done");
       statusEl.classList.remove("busy");
-      statusText.textContent = "Done — see your answer on the left.";
+      statusText.textContent = ev.status === "error" ? "Request interrupted. Check the message in chat." : "Response ready in chat.";
       renderANodes();
     }
   });
@@ -1670,7 +1680,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   function showStatus(){
     const name=providerForApiKey(engine.byokKey)?.name||"Custom"
     pill.disabled=false
-    pill.textContent=engine.byokKey?'● Live · '+name+' · '+(engine.modelOverride||"Site model"):'○ Local Mode'
+    pill.textContent=engine.byokKey?'● Configured · '+name+' · '+(engine.modelOverride||"Site model"):'○ Local Mode'
     const overview=document.getElementById('overview-ai')
     if(overview){
       overview.disabled=false

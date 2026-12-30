@@ -1,6 +1,18 @@
-# CampusRelay release review · 29 December 2026
+# CampusRelay release review · 30 December 2026
 
-**NO-GO for the competition release.** The local planner is ready to rehearse. Keep the release on `feature/notice-recovery`. Gemini passed 53 of 54. The strict model gate remains blocked. The public workspace still lacks the independent search. Public release checks and manual accessibility review remain open. The independent search works from the local build. Freeze features by 6 January 2027. Submission is due 11 January at 9:30 PM IST.
+**NO-GO for the competition release.** The local planner is ready to rehearse. Keep the release on `feature/notice-recovery`. Gemini passed 53 of 54. The strict model gate remains blocked. Main includes Deadline Desk. The new startup, chat and import fixes remain on the feature branch. Public release checks and manual accessibility review remain open. The independent search works from the local build. Freeze features by 6 January 2027. Submission is due 11 January at 9:30 PM IST.
+
+## 30 December verification
+
+- **LIVE** — The local build reached Deadline Desk and the project’s GitHub board in Chromium. The actions sent category and language, or language and label. Both shared-data objects were empty. Declining sent no board request. A separate public GitHub repository lookup returned 58 review items at both widths.
+- **FIXTURE** — At 375 and 1440 px, one three-hour task became four sessions. A conflict moved one and preserved three. A deadline change updated the existing task. The next free slot was visible after saving. No student time savings have been measured.
+- **FIXTURE** — All eight sample imports stayed private and skipped duplicates at both widths. Both calendar samples occupied the plan after approval. Bridge tests covered a failed storage write followed by a successful retry. The source grid and calendar drawer had no automated axe A/AA findings at either width.
+- **FIXTURE** — A slow manifest exposed the board chat launcher before key setup was ready. The corrected board passed the local scripted checker with a four-second delay. The five read routes for seven agent roles executed with scripted model replies. The runtime now distinguishes a configured provider from a verified reply.
+- **NOT RUN** — Fresh authenticated inference, the 54-case rerun and personal account reads need the local credentials described in the [README](README.md). The earlier notice results below cover a separate flow. The public board must be checked again after release.
+
+### Student trial before submission
+
+Give five first-year students the same synthetic notice and one clash, without coaching. Record how many finish unaided, how long the first plan takes, whether they notice the unchanged sessions and whether they can explain which data left the browser. Ask them to decline a search and undo one edit. Publish only observed aggregate results with permission.
 
 ## What a student can verify
 
@@ -17,7 +29,7 @@
 
 | Check | Result | What was verified |
 | --- | --- | --- |
-| Build and tests | FIXTURE pass | `npm run build`, preflight for dist and docs, 125/125 Node tests. A separate scripted test of all 54 scoring paths is included in the count as one test. |
+| Build and tests | FIXTURE pass | `npm run build`, preflight for dist and docs, 126/126 Node tests. A separate scripted test of all 54 scoring paths is included in the count as one test. |
 | Chromium | FIXTURE pass | Full browser suite. Notice, repair, board, storage and provider recovery at 375 and 1440 CSS pixels. Missed-session test uses a controlled clock. Synthetic private commitments were absent from inspected notice and peer payloads. |
 | Failed requests | FIXTURE pass | 401, 403, 429, 503, offline, timeout, cancellation, invalid JSON, bad tools and partial outlines. A failed outline kept identified work and the edited estimate. Local results are visibly labelled. |
 | Persistence | FIXTURE pass | Double click and simultaneous approvals in two tabs produced one revision. Pending writes display a saving state and request a browser warning before leaving. Full storage restored the previous plan and kept the text and edited minutes. Corrupted records were left untouched. Later edits invalidated old undo. Refresh during inference restored the consented tab draft without resending it. |
@@ -26,13 +38,13 @@
 | Consent and privacy | LIVE peer, FIXTURE schedule | Decline made zero peer requests. The approved read used only category hackathon, language English and an empty shared-data object. No schedule, interests or profile. Chromium displayed two eligible links under the free Devpost filter, both marked potentially outdated. Approving reserved 09:00–09:45 IST on 30 December. Undo restored both prior records. No registration or external write. |
 | Board failures | FIXTURE pass | Invalid manifest, unreachable peer, rate limit, unexpected write action and malformed records produced no saved changes. Only the exact Deadline Desk and GitHub Pages origins are allowed in the production workspace. The GitHub board belongs to CampusRelay. |
 | Official Stage 1 | FIXTURE pass | Both local origins passed the [official checker](https://github.com/cognizant-ai-labs/agentic-web/tree/a5efcf59148eebb7f37a97874532f9f6d03637df/conformance). Used local-site and scripted-only with actual Chromium. Interface enumeration was restricted, so the checker received loopback addresses explicitly. Both warned about local HTTP. |
-| Accessibility | FIXTURE pass on scanned views | axe-core WCAG 2.1 A/AA rules found zero violations on empty, unclear, shortfall, draft, saved, independent search and approval views at both widths. All 14 scans fit the viewport. The visible weekday now matches the start of its accessible name. |
-| Lighthouse 13.9.1 | FIXTURE | One local empty-brief run per profile. Performance 97 desktop and 80 mobile. LCP 1.0 s and 3.1 s. Accessibility, best practices and SEO each scored 100. Mobile load time needs attention. |
+| Prior accessibility run | FIXTURE pass on scanned views | axe-core WCAG 2.1 A/AA rules found zero violations on empty, unclear, shortfall, draft, saved, independent search and approval views at both widths. All 14 scans fit the viewport. The visible weekday now matches the start of its accessible name. |
+| Prior Lighthouse 13.9.1 run | FIXTURE | One local empty-brief run per profile. Performance 97 desktop and 80 mobile. LCP 1.0 s and 3.1 s. Accessibility, best practices and SEO each scored 100. Mobile load time needs attention. |
 | Public release and manual accessibility | NOT RUN | Production promotion, public candidate checks, authenticated checker exchange, physical phone and screen-reader sign-off remain open. Automated scores alone cannot establish WCAG conformance. |
 
 ## Walkthrough from a clean browser profile
 
-- **LIVE** — Both public URLs opened signed out. **FIXTURE** — With synthetic deadlines, the public workspace and local candidate previewed three tasks and seven blocks before saving. After approval and reload, moving the essay to Sunday kept three task records and all seven existing session IDs. **LIVE** — The public workspace offered the project’s GitHub board. Only the candidate offered Deadline Desk. Both GitHub board searches reached GitHub. On the standalone public board, switching to Python also returned 12 issues.
+- **LIVE** — Both public URLs opened signed out. **FIXTURE** — With synthetic deadlines, the public workspace and local candidate previewed three tasks and seven blocks before saving. After approval and reload, moving the essay to Sunday kept three task records and all seven existing session IDs. **LIVE** — The public workspace offered the project’s GitHub board. This earlier comparison predates the promotion of 7f611b6 to main. Both GitHub board searches reached GitHub. On the standalone public board, switching to Python also returned 12 issues.
 - **FIXTURE** — The chat drawer’s agent list intercepted clicks on Send. A targeted browser check failed before the CSS fix and passed afterward at 375 and 1440 px. The drawer now keeps the composer above the agent list.
 - **FIXTURE** — Scripted model turns exercised all seven agent roles. The campus coordinator called academic, schedule, opportunity and resource specialists through chat. The board guide called directory search. Their read tools ran and replies returned to chat. The private test appointment was absent from inspected model payloads. Touch and keyboard submission also worked in the workspace. **LIVE** — The directory tool retrieved actual GitHub data.
 - **FIXTURE** — All eight workspace views fit a 375 px viewport. Local sample imports for Gmail, Slack, Classroom, Drive, Outlook, Google Calendar, Outlook Calendar and GitHub each created one private record on approval. Repeating each import skipped it.
@@ -100,4 +112,4 @@ Checkpoints use a provider and suite-specific name under `release/`. Rerun the s
 - Keep the independent club kit out of the demo unless a real publisher and the live model gate are verified. Drop it on 4 January if still unproven. The independent search uses an existing publisher. A new college club deployment remains unverified.
 - Before release, rerun the [public checks](VERIFICATION.md), test with a keyboard and screen reader, review the real model output, and complete the [submission checklist](GO_NO_GO.md).
 
-**Rollback** — The feature head before the drawer fix was `205e39def11452286be964fcf5fbdd459f4b7cfe`. Identify the release commits following that head in the feature history. On a clean, up-to-date `feature/notice-recovery`, use `git revert <release-commit>` for each release commit, newest first, rerun the build, tests and both local checks, then push the revert only to that feature branch. Preserve later commits. The saved workspace remains on the v3 schema. Do not clear student storage or change main.
+**Rollback** — The starting main and feature commit is `7f611b6d901e3972ffc3a2ee0ca6097947b1dde3`. Before promotion, revert the new feature commit with `git revert <feature-commit>` on a clean feature checkout and rerun tests. If promoted later, restore the deployment built from that starting commit and revert the corresponding release through review. Verify both sites and a saved plan. Avoid clearing student storage or rewriting branch history.

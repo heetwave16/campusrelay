@@ -41,7 +41,7 @@ async function refresh() {
   summary.textContent='Checking public issues on GitHub…'
   try {
     const result=await searchBoard(filters)
-    if(!result.ok){summary.textContent=result.error;submit.textContent='Retry search';return}
+    if(!result.ok){summary.textContent=result.error;submit.textContent='Retry GitHub';return}
     submit.textContent='Refresh results'
     const count=result.records.length
     const message=count?count+' unassigned issue'+(count===1?'':'s')+' · Checked '+fmt.format(new Date(result.checkedAt)):'No matching issues returned. Try another language or label.'

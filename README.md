@@ -6,7 +6,7 @@ Paste a notice, review a realistic workload, and reserve private study time. Whe
 
 [Daily brief](https://campusrelay-alpha.vercel.app/#workspace/brief) · [Feature audit](PRODUCT_AUDIT.md) · [Demo rehearsal](DEMO_SCRIPT.md) · [Verification](VERIFICATION.md)
 
-**[Release review · 29 December 2026](RELEASE_REPORT.md)** — FIXTURE local tests passed. LIVE independent search worked with Deadline Desk in Chromium. LIVE Gemini notice evaluation passed 53/54 with one verified local fallback. NOT RUN authenticated multi-agent chat and Groq. [Release decision](GO_NO_GO.md) · [Submission draft](DEVPOST_SUBMISSION.md)
+**[Release review · 30 December 2026](RELEASE_REPORT.md)** — FIXTURE local tests passed. LIVE independent search worked with Deadline Desk in Chromium. LIVE Gemini notice evaluation passed 53/54 with one verified local fallback. NOT RUN authenticated multi-agent chat and Groq. [Release decision](GO_NO_GO.md) · [Submission draft](DEVPOST_SUBMISSION.md)
 
 ## What changed during the hackathon
 
@@ -40,7 +40,19 @@ Select **Local Mode** on either site, paste your own key and review the detected
 
 Google AI Studio uses the native catalog and the OpenAI-compatible chat endpoint. Otari US uses https://api.otari.ai/api/v1 and regional keys select the EU gateway. For Otari, look for a tool-capable model such as `alibaba/qwen-3.5-35b-a3b`. After a 402, the switch appears only if the catalog identifies another free or attached model. Account limits and upstream charges still apply. OpenRouter, Groq, Anthropic, OpenAI and confirmed custom OpenAI-compatible URLs require browser CORS support. A listed model does not guarantee inference access.
 
-### Evaluate the model locally
+### Run the complete verification from your own computer
+
+In the repository with Node 22 or newer, use the ignored root `.env` or terminal environment. Prefer `GEMINI_API_KEY`. If only `GROQ_API_KEY` exists the report identifies Groq separately. Using a provider consumes its quota.
+
+```sh
+npm run verify:live -- --sources --notices
+```
+
+Five questions exercise seven chat roles. The runner checks the shipped instructions, real provider trace for both agents, expected read tool and specific evidence in the final answer. It uses synthetic records in memory and public GitHub issue metadata. It cannot approve writes. The board is tested as a separate network. Cross-site consent is tested in the browser.
+
+`--notices` starts a fresh 54-case run with a separate checkpoint under ignored `release/`. `--sources` authorizes read-only checks of configured providers after model calls finish. Account records never enter the model checks. No records are imported. Google needs `GOOGLE_ACCESS_TOKEN` with suitable scopes, Microsoft needs `MICROSOFT_ACCESS_TOKEN`, Slack needs `SLACK_TOKEN` and `SLACK_CHANNEL`, and GitHub needs `GITHUB_TOKEN`. A successful empty response confirms access only. A missing permission, missing key or failed gate prevents a complete pass. Only share the printed status lines. For an offline compile check use `npm run verify:live -- --check`.
+
+### Resume the notice evaluation alone
 
 With Node 22+, set `GEMINI_API_KEY` or `GROQ_API_KEY` in the current terminal or the ignored project-root `.env`. Run `npm run eval:live` from this checkout. It prefers Gemini when both are present. Only synthetic notices are sent. The runner never switches providers mid-run. The browser app does not inherit these keys. See the [release report](RELEASE_REPORT.md) for counts, resume behavior and the file to share.
 

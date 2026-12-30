@@ -5,12 +5,19 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <title>Opportunity board · CampusRelay</title>
 <link rel="stylesheet" href="assistant.css"><link rel="stylesheet" href="styles.css">
+<link rel="modulepreload" href="site.js">
+<link rel="modulepreload" href="site-actions.js">
+<link rel="modulepreload" href="runtime/index.js">
+<link rel="modulepreload" href="runtime/engine.js">
+<link rel="modulepreload" href="runtime/ui.js">
 <script type="module" src="board.js"></script><script type="module" src="startup.js"></script>
 <link rel="stylesheet" href="runtime/relay.css"></head>
 <body>
 <header><nav aria-label="Opportunity board">
 <a href="#home" class="brand"><svg viewBox="0 0 36 36" width="33" height="33" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#caf597"/><path fill="#123832" d="m5 14 13-7 13 7-13 7zm5 5 8 4 8-4v6l-8 4-8-4zm19-2 2-1v8h-2z"/></svg>CampusRelay</a>
-<button type="button" id="ai-pill" disabled>○ Local Mode</button><a href="#assistant">Ask the board <span aria-hidden="true">↘</span></a>
+<span id="board-state" role="status">Loading AI setup…</span>
+<button type="button" id="ai-pill" aria-haspopup="dialog" hidden disabled>AI setup</button>
+<a id="board-chat" href="#assistant" hidden>Ask the board <span aria-hidden="true">↘</span></a>
 </nav></header>
 <main id="home">
 <p class="eyebrow">Opportunity board</p>
@@ -31,7 +38,7 @@
 <p class="eyebrow">CampusRelay agent</p>
 <h2>Ask the opportunity board</h2>
 <p>Ask for GitHub issues by language or contributor label. Your selected AI provider receives your request. The agent has read-only access to public search results.</p>
-<p id="assistant-status" role="status">Loading the agent…</p>
+<p id="assistant-status" role="status">Loading the agent. You can browse public issues while you wait.</p>
 <div id="agent-app"><div data-ns-slot="header"></div><div class="assistant-panels"><div data-ns-slot="chat"></div><div data-ns-slot="agents"></div></div><div data-ns-slot="settings"></div></div>
 </section>
 <footer><strong>CampusRelay</strong><a href="agent-manifest.json">Manifest</a><a href="opportunity_board.network.json">Network JSON</a><a href="LICENSE.txt">License</a><a href="https://github.com/heetwave16/campusrelay">Source code</a></footer>

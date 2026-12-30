@@ -1,6 +1,6 @@
 # CampusRelay verification · 28 December 2026
 
-> Historical run. See the [29 December release report](RELEASE_REPORT.md) for the current candidate, baseline audit and verification counts.
+> Historical run. See the [30 December release report](RELEASE_REPORT.md) for the current candidate, baseline audit and verification counts.
 
 **Release decision — NO-GO.** The feature branch works locally. Authenticated inference, the released build and the recorded entry still need verification. See the [release checklist](GO_NO_GO.md).
 

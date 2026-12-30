@@ -26,3 +26,16 @@ article div{flex-wrap:wrap;margin-top:auto;border-top:1px solid var(--line);padd
 #agent-app{--ns-primary:#126450;--ns-accent:#126450}
 footer{flex-wrap:wrap;gap:18px;padding:26px 0 40px}footer strong{margin-right:auto}
 @media(max-width:740px){#board,#filters{grid-template-columns:1fr}.brand{font-size:1rem;gap:7px}nav a{font-size:.78rem}article,#filters,.assistant{padding:16px}footer strong{width:100%}.assistant-panels{grid-template-columns:1fr}}
+
+/* Reserve a stable place for setup while the network is loading. */
+#board-state{color:#e2f2df;font-size:.86rem;text-align:right}
+#board-state button{font:inherit;color:white;background:transparent;border:1px solid currentColor;border-radius:8px;padding:8px;cursor:pointer}
+#ai-pill[hidden],#board-chat[hidden]{display:none}
+#board-chat{white-space:nowrap}
+@media(max-width:470px){
+ nav{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;min-height:104px;padding:10px 0}
+ #ai-pill{grid-column:2;grid-row:1}
+ #board-chat{grid-column:1/-1;justify-self:end;min-height:32px;display:flex;align-items:center;gap:6px}
+ #ai-pill{min-height:40px}
+ #board-state{max-width:140px}
+}

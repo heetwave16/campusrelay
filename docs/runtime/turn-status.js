@@ -1,3 +1,4 @@
+// Changed by CampusRelay to describe the actual read in progress.
 // turn-status.js — user-facing projection of detailed execution events.
 //
 // The trace and stream APIs retain every event for developer consumers. This
@@ -31,6 +32,11 @@ export function statusTextForEvent(event) {
     case "agent.completed": return `${agent} finished; bringing the answer together…`;
     case "agent.failed": return `${agent} could not complete; continuing with available results…`;
     case "tool.started": {
+      switch (event.tool?.name) {
+        case "website_search_campus": return "Searching notices shared with AI…";
+        case "website_read_plan": return "Checking your shared plan for clashes…";
+        case "website_search_board": return "Checking open GitHub issues…";
+      }
       if (event.tool?.kind === "agent") return `Asking ${tool}…`;
       if (event.tool?.kind === "remote network" || event.tool?.kind === "linked network") return `Contacting ${tool}…`;
       if (event.tool?.kind === "MCP") return `Checking ${tool}…`;

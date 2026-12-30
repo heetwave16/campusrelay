@@ -62,7 +62,10 @@ try{
    scenario=kind
    p.once('dialog',d=>d.accept())
    await p.click('#notice-ai')
-   if(kind==='cancel')await p.click('[data-relay=cancel-ai]')
+   if(kind==='cancel'){
+    assert.match(await p.innerText('.notice-progress'),/Your calendar stays here/)
+    await p.click('[data-relay=cancel-ai]')
+   }
    await p.locator('#quick-preview').getByText(new RegExp(reason)).first().waitFor()
    const text=await p.innerText('#quick-preview')
    assert.match(text,/Local planner \(non-AI\)/)

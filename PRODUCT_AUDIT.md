@@ -1,4 +1,4 @@
-# CampusRelay feature audit · 29 December 2026
+# CampusRelay feature audit · 30 December 2026
 
 The strongest demo is one three-hour project interrupted by a lab. The student can see the one session that moves, the three that stay, the private information boundary and a reversible decision. The central risk is whether the model adds useful judgment. See [current evidence](RELEASE_REPORT.md).
 
@@ -17,8 +17,8 @@ The strongest demo is one three-hour project interrupted by a lab. The student c
 | Club publication | Partial | NOT RUN · No starter kit or independent college club deployment. Keep out of the demo. |
 | Demo data | Fake | FIXTURE · The optional scenario contains seven invented records. Scripted model replies and sample issues are test data. |
 | Inbox, imports and export | Working | FIXTURE · Review and local save, calendar downloads, re-import checks. Calendar export does not synchronize a remote account. |
-| Account and MCP integrations | Partial | FIXTURE · Adapters and consent paths only. NOT RUN · Authenticated account pulls and independent MCP deployment. |
+| Account and MCP integrations | Partial | LIVE · Anonymous GitHub review returned 58 records. FIXTURE · All eight export formats imported privately and skipped repeat imports at both widths. NOT RUN · Authenticated account pulls and independent MCP deployment. |
 | Agent network and receipts | Partial | FIXTURE · Scripted checker and registered tools work. NOT RUN · Authenticated general chat. Session receipts are local, without independent attestation. |
 | Focus, timer and study controls | Partial | FIXTURE · Focus switching, undo, completion and export exercised. NOT RUN · Long timer reliability with suspended tabs. |
 | Persistence and availability | Partial | FIXTURE · Two-tab refresh and blocked-storage warnings work. Data is browser-local and unencrypted. No cold-start offline or background execution claim. |
-| Public release | Partial | LIVE · Public planning, a deadline move and GitHub search worked. The public app lacked the independent search. NOT RUN · Release of the recovered branch. |
+| Public release | Partial | LIVE · Public planning, a deadline move and GitHub search worked. The current main branch includes independent search. NOT RUN · Public promotion of the new startup and source fixes. |

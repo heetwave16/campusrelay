@@ -163,3 +163,5 @@ await import('./judgment.browser.mjs')
 await import('./recovery.browser.mjs')
 await import('./safety.browser.mjs')
 await import('./contests.browser.mjs')
+
+await import('./board-setup.browser.mjs')

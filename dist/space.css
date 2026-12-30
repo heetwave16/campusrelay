@@ -170,3 +170,12 @@ body:has(#screen .masthead + .relay-drop) .topbar [data-do=import]{display:none}
  .relay-drop .notice-fields label:last-child input[type=number]{width:100%}
  #quick-preview .proposal-row{padding:8px 10px}
 }
+
+#adaptive-week{scroll-margin-top:calc(var(--bar,64px) + 12px)}
+.week-impact{font-size:14px;font-weight:600;margin:0 0 14px}
+.week-gap,.notice-progress{background:#eff7f2;border:1px solid #b4d3c3;color:#164534;border-radius:12px;padding:16px;margin-bottom:14px}
+.week-gap{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+.week-gap p,.notice-progress p{font-size:14px;line-height:1.45;margin:4px 0}
+.notice-progress span{font-size:13px;font-variant-numeric:tabular-nums}
+.notice-progress button{margin-top:8px}
+@media(max-width:520px){.week-gap .foot,.week-gap button{width:100%}}
