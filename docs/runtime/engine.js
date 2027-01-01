@@ -274,6 +274,7 @@ export class Engine {
       mock = selected.mock;
       publisherFunded = selected.publisherFunded === true;
       this.routerOverride = selected.upgradedToByok ? routerBase : this.routerOverride;
+      if (publisherFunded && manifest.llm_router.workspace_model) this.modelOverride = manifest.llm_router.workspace_model;
       this.userRouter = { baseUrl: routerBase, mock, publisherFunded };
     } else {
       // A peer contributes its network definition, not its execution environment.

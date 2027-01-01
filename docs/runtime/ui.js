@@ -17,7 +17,6 @@ import {
   providerRouter, portableByokRouter,
   resolveByokRouter,
   saveTabByokSetup,
-  selectByokProfile,
   upsertByokProfile,
 } from "./byok.js";
 import { effectiveModel, isPlaceholderModel, isPublishedModel, normalizeModelName } from "./model.js";
@@ -1579,8 +1578,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   );
   profileEl.addEventListener("change", () => {
     const id = profileEl.value;
-    profileStore = selectByokProfile(id);
-    selectedProfile = getSelectedByokProfile(profileStore);
+    selectedProfile = profileStore.profiles.find(profile => profile.id === id) || null;
     if (selectedProfile) {
       applyProfileToForm(selectedProfile);
       setProfileHint(`Loaded setup "${selectedProfile.name}". Select Save and start to use it for this page.`);
@@ -1670,7 +1668,8 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   function showStatus(){
     const name=providerForApiKey(engine.byokKey)?.name||"Custom"
     pill.disabled=false
-    pill.textContent=engine.byokKey?'● Live · '+name+' · '+(engine.modelOverride||"Site model"):'○ Local Mode'
+    const workspace=engine.publisherFundedLLM && manifest.llm_router?.workspace_model
+    pill.textContent=workspace?'Gemini':engine.byokKey?'● Live · '+name+' · '+(engine.modelOverride||"Site model"):'○ Local Mode'
     const overview=document.getElementById('overview-ai')
     if(overview){
       overview.disabled=false
@@ -1678,9 +1677,9 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
       overview.onclick=()=>pill.click()
       overview.title=pill.textContent
     }
-    pill.title=pill.textContent+' · Connect AI Key'
-    pill.dataset.live=String(!!engine.byokKey)
-    document.documentElement.classList.toggle('relay-live',!!engine.byokKey)
+    pill.title=workspace?'Workspace Gemini · '+workspace+' · Change provider':pill.textContent+' · Connect AI Key'
+    pill.dataset.live=String(!!(engine.byokKey||workspace))
+    document.documentElement.classList.toggle('relay-live',!!(engine.byokKey||workspace))
     document.dispatchEvent(new Event("relay-provider"))
   }
   showStatus()

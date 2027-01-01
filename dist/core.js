@@ -21,7 +21,12 @@ export function cleanEntry(e,id){
  return {
   id,
   ...(typeof e.providerId==="string"&&e.providerId.length<=1024?{providerId:e.providerId}:{}),
-  ...(e.connector?{connector:e.connector,syncMode:e.syncMode}:{}),
+  ...(['Gmail','Calendar','Classroom','Drive','Slack','Outlook','OutlookCalendar','GitHub'].includes(e.connector)&&
+      ['Live API','Local file','Local bridge','Connected account','Calendar feed'].includes(e.syncMode)?{connector:e.connector,syncMode:e.syncMode}:{}),
+  ...(e.category==='Academic'&&Number.isInteger(e.effort)&&e.effort>0&&e.effort<=1800?{
+   effort:e.effort,steps:Array.isArray(e.steps)?e.steps.slice(0,40).map(x=>scrub(x).slice(0,100)):[],
+   priority:[1,2,3].includes(e.priority)?e.priority:1
+  }:{}),
   category:e.category,
   title:e.title.trim(),
   date:e.date||'',
@@ -43,7 +48,7 @@ export function conflicts(entries){
  return pairs;
 }
 export class CampusStore{
- constructor(entries=[],plan=[]){this.entries=entries.map(e=>({...e,tags:[...e.tags]}));this.plan=[...new Set(plan)].filter(id=>this.entries.some(e=>e.id===id));this.version=1}
+ constructor(entries=[],plan=[]){this.entries=entries.map(e=>({...e,tags:[...e.tags]}));const ids=new Set(this.entries.map(e=>e.id));this.plan=[...new Set(plan)].filter(id=>ids.has(id));this.version=1}
  search({category='All',query=''}={}){let q=String(query).toLowerCase().trim(),terms=q.split(/\s+/).filter(Boolean);return this.entries.filter(e=>(category==='All'||e.category===category)&&terms.every(t=>[e.title,e.detail,e.category,e.source,e.room||'',e.courseCode||'',...e.tags].join(' ').toLowerCase().includes(t))).map(e=>({...e,saved:this.plan.includes(e.id)}))}
  snapshot(){let saved=this.entries.filter(e=>this.plan.includes(e.id));return {version:this.version,entries:this.search(),plan:saved.map(e=>({...e})),conflicts:conflicts(saved),dataNotice:'Check imported notices against their original sources.'}}
  add(e){let error=validateEntry(e);if(error)return {ok:false,reason:error};if(e.providerId&&this.entries.some(x=>x.providerId===e.providerId))return {ok:false,reason:'Already imported'};let id='local-'+globalThis.crypto.randomUUID();let entry=cleanEntry(e,id);this.entries.push(entry);this.version++;return {ok:true,entry,version:this.version}}
@@ -51,7 +56,60 @@ export class CampusStore{
  remove(id){if(!this.plan.includes(id))return {ok:false,reason:'Item is not in the plan.'};this.plan=this.plan.filter(x=>x!==id);this.version++;return {ok:true,version:this.version}}
 }
 const escapeIcs=s=>String(s).replace(/\r\n?/g,'\n').replaceAll('\\','\\\\').replaceAll('\n','\\n').replaceAll(';','\\;').replaceAll(',','\\,');
-export function calendarText(entries){let lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//CampusRelay//Student Plan//EN','CALSCALE:GREGORIAN'];for(let e of entries){if(!e.date)continue;let ds=e.date.replaceAll('-','');let uid=e.id+'@campusrelay';lines.push('BEGIN:VEVENT','UID:'+uid,'DTSTAMP:'+new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z/,'Z'),'SUMMARY:'+escapeIcs(e.title),'DESCRIPTION:'+escapeIcs(e.detail+'\nSource: '+e.source));if(e.room)lines.push('LOCATION:'+escapeIcs(e.room));if(e.start&&e.end){lines.push('DTSTART:'+ds+'T'+e.start.replace(':','')+'00','DTEND:'+ds+'T'+e.end.replace(':','')+'00')}else lines.push('DTSTART;VALUE=DATE:'+ds);lines.push('END:VEVENT')}return lines.concat('END:VCALENDAR','').join('\r\n')}
+// The normal calendar contains only pinned records. Opting in adds just
+// the title and timing of the related deadline, never its private notes.
+export function calendarItems(store,includeDeadlines=false){
+ const saved=new Set(store.plan)
+ const linked=new Set(includeDeadlines?store.entries.filter(e=>saved.has(e.id)&&e.studyFor).map(e=>e.studyFor):[])
+ const items=[]
+ for(const e of store.entries){
+  if(e.done||!e.date)continue
+  if(saved.has(e.id))items.push(e)
+  else if(e.category==='Academic'&&linked.has(e.id)){
+   const {id,title,date,start,end,dueTime,category}=e
+   items.push({id,title,date,start,end,dueTime,category,source:'CampusRelay',detail:''})
+  }
+ }
+ return items
+}
+export function calendarText(entries){
+ const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//CampusRelay//Student Plan//EN','CALSCALE:GREGORIAN']
+ const stamp=new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z/,'Z')
+ for(const e of entries){
+  if(!/^\d{4}-\d\d-\d\d$/.test(e.date)||[e.start,e.end].some(t=>t&&!/^\d\d:\d\d$/.test(t)))continue
+  const ds=e.date.replaceAll('-','')
+  lines.push('BEGIN:VEVENT','UID:'+escapeIcs(e.id)+'@campusrelay','DTSTAMP:'+stamp,'SUMMARY:'+escapeIcs(e.title),'DESCRIPTION:'+escapeIcs(e.detail+'\nSource: '+e.source))
+  lines.push('CLASS:PRIVATE')
+  if(e.room)lines.push('LOCATION:'+escapeIcs(e.room))
+  if(e.start&&e.end){
+   lines.push('DTSTART:'+ds+'T'+e.start.replace(':','')+'00','DTEND:'+ds+'T'+e.end.replace(':','')+'00')
+   if(e.category==='Academic'){
+    lines.push('X-CAMPUSRELAY-ACADEMIC:TRUE')
+    if(/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(e.dueTime))lines.push('X-CAMPUSRELAY-DUE-TIME:'+e.dueTime)
+   }
+  }
+  else{
+   const deadline=e.category==='Academic'
+   if(deadline)lines.push('X-CAMPUSRELAY-DEADLINE:TRUE','TRANSP:TRANSPARENT')
+   if(deadline&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(e.dueTime))lines.push('DTSTART:'+ds+'T'+e.dueTime.replace(':','')+'00')
+   else lines.push('DTSTART;VALUE=DATE:'+ds)
+  }
+  lines.push('END:VEVENT')
+ }
+ // Fold at UTF-8 character boundaries, including the continuation space in the limit.
+ const encoder=new TextEncoder()
+ return lines.concat('END:VCALENDAR','').map(line=>{
+  if(encoder.encode(line).length<=75)return line
+  let folded='',size=0
+  for(const char of line){
+   const code=char.codePointAt(0),bytes=code<128?1:code<2048?2:code<65536?3:4
+   if(size+bytes>75){folded+='\r\n ';size=1}
+   folded+=char
+   size+=bytes
+  }
+  return folded
+ }).join('\r\n')
+}
 
 const COURSE_STOPWORDS=new Set(['AM','PM','UTC','GMT','EST','PST','IST','CET','JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC','HTTP','HTTPS','JSON','HTML','RFC','UTF','ROOM','HALL','LAB','BLDG','WEEK','DAY','PAGE']);
 export function extractCourseCode(text){
@@ -63,8 +121,12 @@ export function extractCourseCode(text){
  return '';
 }
 export function extractRoom(text){
- const m=String(text||'').match(/\b((?:Room|Rm|Lab|Hall|Bldg|Building|Auditorium|Studio)\s+[A-Z0-9][A-Z0-9.-]{0,16})\b/i);
- return m?m[1].replace(/\s+/g,' ').trim():'';
+ const rooms=/\b(Room|Rm|Lab|Hall|Bldg|Building|Auditorium|Studio)\s+([A-Z0-9][A-Z0-9.-]{0,16})\b/gi
+ for(const [,kind,label] of String(text||'').matchAll(rooms)){
+  // Avoid reading "lab today" or "studio critique" as physical locations.
+  if(/[0-9]/.test(label)||/^[a-z]$/i.test(label)||/^[A-Z]{2,5}$/.test(label)&&!/^(TODAY|DUE|ON|FOR|AT|IN)$/.test(label))return kind+' '+label
+ }
+ return ''
 }
 export function discoverCourseCodes(records=[]){
  const codes=new Set();
@@ -158,39 +220,208 @@ export function personalBrief(records,plan,today,interests=[]){
  return {timeline,clashes,ranked:active.filter(e=>e.date>=today||e.category==='Academic'||!e.date).sort((a,b)=>weights(b)-weights(a)||a.date.localeCompare(b.date))}
 }
 export function parseCalendar(text){
- let out=[],skipped=0
- for(let block of text.replace(/\r?\n[ \t]/g,'').split('BEGIN:VEVENT').slice(1)){
- block=block.split('END:VEVENT')[0]
- const read=k=>block.match(new RegExp('^'+k+'(?:;[^:\\n]*)?:(.*)$','mi'))?.[1]?.trim()||''
- const stamp=k=>{let v=read(k).match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(?:\d\d)?(Z)?)?$/);if(!v)return null;let d=v[1]+'-'+v[2]+'-'+v[3],t=v[4]?v[4]+':'+v[5]:'';if(v[6]){let x=new Date(d+'T'+t+':00Z');if(isNaN(x))return null;d=iso(x);t=clock(x.getHours()*60+x.getMinutes())}return {date:d,time:t}}
- const a=stamp('DTSTART'),b=stamp('DTEND'),zone=block.match(/DTSTART;TZID=([^:]+)/)?.[1]
- if(!a||read('STATUS')==='CANCELLED'||zone&&zone!==Intl.DateTimeFormat().resolvedOptions().timeZone||a.time&&(!b||b.date!==a.date)||!a.time&&b&&b.date!==shift(a.date,1)){skipped++;continue}
- const location=read('LOCATION').replace(/\\([,;])/g,'$1');
- const title=read('SUMMARY').replace(/\\([,;])/g,'$1');
- const courseCode=extractCourseCode(title+' '+read('DESCRIPTION'));
- let e={title,category:'Schedule',source:'Calendar import',url:safeUrl(read('URL')),tags:courseCode?[courseCode]:[],date:a.date,start:a.time,end:b?.time||'',detail:location||read('DESCRIPTION').slice(0,500),room:location.slice(0,80),courseCode}
- if(validateEntry(e)){skipped++;continue}
- const rule=read('RRULE')
- const opts=Object.fromEntries(rule.split(';').map(s=>s.split('=')))
- if(rule&&(!['DAILY','WEEKLY'].includes(opts.FREQ)||Object.keys(opts).some(k=>!['FREQ','COUNT','INTERVAL','UNTIL','BYDAY'].includes(k))||read('EXDATE'))){skipped++;continue}
- const count=rule?Math.min(64,Number(opts.COUNT||32)):1
- const interval=Number(opts.INTERVAL||1)
- if(!Number.isInteger(count)||count<1||!Number.isInteger(interval)||interval<1){skipped++;continue}
- const days=['SU','MO','TU','WE','TH','FR','SA']
- const first=new Date(a.date+'T12:00:00').getDay()
- const allowed=opts.BYDAY?.split(',')
- let emitted=0
- for(let n=0;n<=730&&emitted<count&&out.length<500;n++){
-  const d=shift(a.date,n),weekday=(first+n)%7
-  if(opts.UNTIL&&d.replaceAll('-','')>opts.UNTIL.slice(0,8))break
-  if(opts.FREQ==='WEEKLY'?(Math.floor((n+(first+6)%7)/7)%interval||(!allowed&&weekday!==first)):n%interval)continue
-  if(allowed&&!allowed.includes(days[weekday]))continue
-  out.push({...e,date:d,...(read('UID')?{providerId:'ical:'+read('UID')+(rule?':'+d:'')}:{})})
-  emitted++
+ const out=[],seen=new Set(),excludedSeries=new Set(),formats=new Map()
+ let skipped=0
+ const day=86400000,days=['SU','MO','TU','WE','TH','FR','SA']
+ const unescapeText=s=>s.replace(/\\([\\Nn,;])/g,(_,c)=>/[nN]/.test(c)?'\n':c)
+ // Use UTC fields as a wall-clock coordinate until the occurrence date is known.
+ function stamp(field,value=field?.value){
+  const m=value?.match(/^(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d)(\d\d)?(Z)?)?$/i)
+  if(!m)return null
+  const allDay=!m[4],tzid=field.params.match(/;TZID=("[^"]+"|[^;]+)/i)?.[1].replace(/^"|"$/g,'')
+  const type=field.params.match(/;VALUE=([^;]+)/i)?.[1].toUpperCase()
+  if(/;TZID=/i.test(field.params)&&(!tzid||allDay||m[7]))return null
+  if(/;VALUE=/i.test(field.params)&&type!==(allDay?'DATE':'DATE-TIME'))return null
+  const raw=m[1]+'-'+m[2]+'-'+m[3]+'T'+(m[4]||'00')+':'+(m[5]||'00')+':'+(m[6]||'00')+'.000Z'
+  const wall=Date.parse(raw)
+  if(!Number.isFinite(wall)||new Date(wall).toISOString()!==raw)return null
+  return {wall,allDay,zone:m[7]?'UTC':tzid||''}
  }
- if(!emitted)skipped++
+ function instant(stamp,wall=stamp.wall){
+  if(stamp.allDay||stamp.zone==='UTC')return wall
+  if(!stamp.zone){
+   const d=new Date(new Date(wall).toISOString().slice(0,-1))
+   return d.getTime()-d.getTimezoneOffset()*60000===wall?d.getTime():NaN
+  }
+  if(!formats.has(stamp.zone)){
+   try{formats.set(stamp.zone,new Intl.DateTimeFormat('en-GB',{timeZone:stamp.zone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}))}
+   catch{return NaN}
+  }
+  const format=formats.get(stamp.zone)
+  const local=t=>{
+   const p=Object.fromEntries(format.formatToParts(t).map(({type,value})=>[type,value]))
+   return Date.UTC(+p.year,+p.month-1,+p.day,+p.hour,+p.minute,+p.second)
+  }
+  // Try the earlier offset first on fall-back days. Reject missing spring-forward times.
+  for(const probe of [wall-day,wall+day]){
+   const candidate=wall-(local(probe)-probe)
+   if(local(candidate)===wall)return candidate
+  }
+  return NaN
  }
- return {out,skipped}
+ const blocks=String(text).replace(/\r\n?/g,'\n').replace(/\n[ \t]/g,'').split(/^BEGIN:VEVENT[ \t]*$/mi).slice(1)
+ if(/^METHOD:CANCEL[ \t]*$/mi.test(text))return {out:[],skipped:blocks.length}
+ const events=[],changes=[],bySeries=new Map(),cancellations=[]
+ for(const block of blocks){
+  const end=block.search(/^END:VEVENT[ \t]*$/mi)
+  if(end<0){skipped++;continue}
+  const fields=new Map(),exceptions=[]
+  let alarm=false,ambiguous=false
+  for(const line of block.slice(0,end).split('\n')){
+   if(/^BEGIN:VALARM$/i.test(line)){alarm=true;continue}
+   if(/^END:VALARM$/i.test(line)){alarm=false;continue}
+   if(alarm)continue
+   const match=line.match(/^([A-Z-]+)(;[^:]*)?:(.*)$/i)
+   if(!match)continue
+   const name=match[1].toUpperCase(),field={params:match[2]||'',value:match[3].trim()}
+   if(name==='EXDATE')exceptions.push(field)
+   else if(fields.has(name)&&['UID','RECURRENCE-ID','STATUS','DTSTART','DTEND','DURATION','X-CAMPUSRELAY-DEADLINE','X-CAMPUSRELAY-ACADEMIC','X-CAMPUSRELAY-DUE-TIME','RRULE'].includes(name))ambiguous=true
+   else fields.set(name,field)
+  }
+  const read=k=>fields.get(k)?.value||'',uid=read('UID')
+  const recurrence=fields.get('RECURRENCE-ID'),cancelled=read('STATUS').toUpperCase()==='CANCELLED'
+  if(ambiguous||cancelled&&!recurrence){
+   if(uid)excludedSeries.add(uid)
+   skipped++;continue
+  }
+  const event={fields,exceptions,read,uid}
+  if(!recurrence){events.push(event);continue}
+  const original=stamp(recurrence),key=original&&instant(original)
+  const series=bySeries.get(uid)||new Map()
+  if(!uid||!Number.isFinite(key)||series.has(key)||/;RANGE=/i.test(recurrence.params)||
+     fields.has('RRULE')||fields.has('RDATE')||fields.has('EXRULE')||exceptions.length){
+   if(uid)excludedSeries.add(uid)
+   skipped++;continue
+  }
+  const change={original,cancelled,matched:false}
+  series.set(key,change)
+  bySeries.set(uid,series)
+  if(!cancelled)changes.push({...event,change})
+ }
+ const masters=new Map()
+ for(const event of events)if(event.uid){
+  const prior=masters.get(event.uid)
+  if(prior&&(bySeries.has(event.uid)||prior.exceptions.length||event.exceptions.length))excludedSeries.add(event.uid)
+  masters.set(event.uid,event)
+ }
+ for(const {uid,fields} of changes){
+  const master=masters.get(uid)
+  if(!master){excludedSeries.add(uid);continue}
+  for(const key of ['SUMMARY','LOCATION','DESCRIPTION','URL']){
+   if(!fields.has(key)&&master.fields.has(key))fields.set(key,master.fields.get(key))
+  }
+ }
+ // Decode replacement times first, using the same validation as ordinary events.
+ // Only a matching occurrence from the master may publish a replacement.
+ for(const {fields,exceptions,read,uid,change} of changes.concat(events)){
+  if(out.length+cancellations.length>=500){skipped++;continue}
+  const a=stamp(fields.get('DTSTART')),b=stamp(fields.get('DTEND'))
+  if(excludedSeries.has(uid)||fields.has('EXRULE')||fields.has('RDATE')||!a){skipped++;continue}
+  const deadline=read('X-CAMPUSRELAY-DEADLINE')==='TRUE'
+  const start=instant(a)
+  let duration=0
+  if(deadline){
+   if(fields.has('DTEND')||fields.has('DURATION')){skipped++;continue}
+  }else if(fields.has('DURATION')){
+   // Only exact whole minutes fit the planner. Reject ambiguous or mixed ends.
+   const span=/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(read('DURATION'))
+   if(a.allDay||fields.has('DTEND')||!span){skipped++;continue}
+   duration=(Number(span[1]||0)*3600+Number(span[2]||0)*60+Number(span[3]||0))*1000
+   if(duration%60000!==0){skipped++;continue}
+  }else if(a.allDay){
+   if(fields.has('DTEND')&&(!b?.allDay||b.wall!==a.wall+day)){skipped++;continue}
+  }else{
+   if(!b||b.allDay||!!a.zone!==!!b.zone){skipped++;continue}
+   duration=instant(b)-start
+  }
+  if(!Number.isFinite(start+duration)||!deadline&&!a.allDay&&(duration<=0||duration>day)){skipped++;continue}
+  const location=unescapeText(read('LOCATION')),title=unescapeText(read('SUMMARY')),description=unescapeText(read('DESCRIPTION'))
+  const courseCode=extractCourseCode(title+' '+description)
+  const base={title,category:'Schedule',source:'Calendar import',url:safeUrl(read('URL')),tags:courseCode?[courseCode]:[],detail:(description||location).slice(0,3000),room:location.slice(0,80),courseCode}
+  const rule=read('RRULE').toUpperCase()
+  const parts=rule?rule.split(';'):[]
+  const opts=Object.fromEntries(parts.map(s=>s.split('=')))
+  const first=new Date(a.wall).getUTCDay(),allowed=opts.BYDAY?.split(',')
+  const count=rule?Math.min(64,Number(opts.COUNT??32)):1,interval=Number(opts.INTERVAL??1)
+  if(fields.has('RRULE')){
+   const invalid=parts.some(p=>!/^(FREQ|COUNT|INTERVAL|UNTIL|BYDAY|WKST)=[^=]+$/.test(p))||Object.keys(opts).length!==parts.length
+   const invalidDays=allowed?.some(d=>!days.includes(d))||!days.includes(opts.WKST??'MO')
+   const invalidCount=opts.COUNT&&opts.UNTIL||[opts.COUNT,opts.INTERVAL].some(v=>v!==undefined&&(!/^\d+$/.test(v)||!Number.isSafeInteger(+v)||+v<1))
+   if(invalid||invalidDays||invalidCount||!['DAILY','WEEKLY'].includes(opts.FREQ)){skipped++;continue}
+  }
+  const until=stamp({params:'',value:opts.UNTIL})
+  if('UNTIL' in opts&&(!until||until.allDay!==a.allDay||!!until.zone!==!!a.zone)){skipped++;continue}
+  const limit=until?instant(until):Infinity
+  const excluded=new Set()
+  for(const field of exceptions)for(const value of field.value.split(',')){
+   const ex=stamp(field,value)
+   excluded.add(ex&&ex.allDay===a.allDay&&!!ex.zone===!!a.zone?instant(ex):NaN)
+  }
+  if(excluded.has(NaN)||Number.isNaN(limit)){skipped++;continue}
+  const series=!change&&bySeries.get(uid)
+  const pending=[],removed=[]
+  let occurrences=0,lastExpanded=-Infinity
+  const time=d=>a.allDay?'':clock(d.getHours()*60+d.getMinutes())
+  const before=out.length,weekOffset=(first+7-days.indexOf(opts.WKST??'MO'))%7
+  for(let n=0;n<=730&&occurrences<count&&out.length+cancellations.length+pending.length+removed.length<500;n++){
+   const weekday=(first+n)%7
+   if(opts.FREQ==='WEEKLY'?(Math.floor((n+weekOffset)/7)%interval||(!allowed&&weekday!==first)):n%interval)continue
+   if(allowed&&!allowed.includes(days[weekday]))continue
+   const wall=a.wall+n*day,t=n?instant(a,wall):start
+   if(t>limit)break
+   if(!Number.isFinite(t))continue
+   occurrences++
+   lastExpanded=t
+   const replacement=series&&series.get(t)
+   const sourceDay=new Date(wall).toISOString().slice(0,10)
+   const providerId=uid?'ical:'+uid+(rule?':'+sourceDay:''):''
+   if(replacement){
+    replacement.matched=true
+    if(replacement.cancelled)removed.push(providerId)
+    else if(replacement.entry)pending.push({...replacement.entry,providerId})
+    continue
+   }
+   if(excluded.has(t)){
+    if(uid&&rule)removed.push(providerId)
+    continue
+   }
+   const from=new Date(t),to=new Date(t+duration)
+   if(!a.allDay&&iso(from)!==iso(to))continue
+   const e={...base,date:a.allDay?sourceDay:iso(from),start:time(from),end:time(to)}
+   if(deadline)Object.assign(e,{category:'Academic',dueTime:e.start,start:'',end:''})
+   else if(read('X-CAMPUSRELAY-ACADEMIC')==='TRUE'){
+    e.category='Academic'
+    e.dueTime=read('X-CAMPUSRELAY-DUE-TIME')
+   }
+   if(validateEntry(e))continue
+   if(change){change.entry=e;change.allDay=a.allDay;continue}
+   if(uid)e.providerId=providerId
+   pending.push(e)
+  }
+  if(change)continue
+  if(series){
+   // Later changes outside this bounded preview remain counted as skipped.
+   const capped=occurrences===count&&(!opts.COUNT||+opts.COUNT>count)||
+    out.length+cancellations.length+pending.length+removed.length>=500
+   const invalid=[...series].some(([key,r])=>{
+    if(!r.matched)return !capped||key<=lastExpanded
+    return r.original.allDay!==a.allDay||!!r.original.zone!==!!a.zone||
+     !r.cancelled&&(!r.entry||r.allDay!==a.allDay)
+   })
+   const slots=new Set(pending.map(e=>e.date+e.start))
+   if(!rule||invalid||slots.size!==pending.length){skipped++;continue}
+  }
+  cancellations.push(...removed)
+  for(const e of pending){
+   const key=e.providerId||JSON.stringify([title,e.date,e.start,e.end,e.dueTime,location])
+   if(seen.has(key))continue
+   seen.add(key)
+   out.push(e)
+  }
+  if(before===out.length&&!removed.length)skipped++
+ }
+ for(const series of bySeries.values())for(const r of series.values())if(!r.matched)skipped++
+ return cancellations.length?{out,skipped,cancellations}:{out,skipped}
 }
 export function parseEml(text,now=new Date()){
  const raw=String(text||'').replace(/\r\n?/g,'\n').trim();

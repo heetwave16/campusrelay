@@ -23,3 +23,9 @@ test('imports validate source, link, date, time',()=>{
 })
 test('calendar export contains only supplied items',()=>{assert.doesNotMatch(calendarText([]),/BEGIN:VEVENT/);assert.match(calendarText([item]),/DTSTART:20310201T140000/)})
 test('pasted notice extraction keeps original text and missing dates blank',()=>{const a=extractNotice('Open-source hackathon\n2027-01-04 13:00–14:00 https://example.org/info');assert.equal(a.category,'Opportunity');assert.equal(a.date,'2027-01-04');assert.equal(a.start,'13:00');assert.equal(a.end,'14:00');assert.equal(a.source,'example.org');assert.match(a.detail,/Open-source hackathon/);assert.equal(extractNotice('Unscheduled lecture').date,'')})
+test('restored records retain only recognized connector labels and modes',()=>{
+ const restoreItem=(connector,syncMode)=>restore({entries:[{...item,id:'local-safe',connector,syncMode}]}).entries[0]
+ assert.equal(restoreItem('Slack','Local bridge').syncMode,'Local bridge')
+ assert.equal(restoreItem('Slack','<unknown>').syncMode,undefined)
+ assert.equal(restoreItem('Other','Live API').connector,undefined)
+})

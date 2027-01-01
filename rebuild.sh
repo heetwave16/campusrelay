@@ -2,6 +2,7 @@
 set -eu
 cd "$(dirname "$0")"
 export PEER_URL="${PEER_URL:-https://heetwave16.github.io/campusrelay/opportunity_board}"
+node tools/cloud-config.mjs
 node create-network.mjs
 node tools/scripts/build_network.mjs dist/*.hocon --manifest dist/agent-manifest.json --runtime dist/runtime
 node tools/scripts/build_network.mjs dist/*.hocon --manifest dist/agent-manifest.json --runtime dist/runtime --check

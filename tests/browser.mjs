@@ -1,7 +1,7 @@
-import {chromium} from 'playwright'
+import {launchBrowser} from './local-browser.mjs'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-const browser=await chromium.launch({executablePath:process.env.CHROME})
+const browser=await launchBrowser()
 try{
  const page=await browser.newPage({reducedMotion:"reduce",viewport:{width:1440,height:980}})
  const errors=[],peer=[]
@@ -115,10 +115,11 @@ try{
  assert.equal(peer.length,0)
  await click('#lookup-board');await page.getByRole('button',{name:'Decline',exact:true}).click()
  assert.equal(peer.length,0)
+ const manifestResponse=page.waitForResponse('http://127.0.0.1:8788/agent-manifest.json')
  await click('#lookup-board');await page.getByRole('button',{name:'Allow once'}).click()
  await page.locator('#board-output a').first().waitFor()
  assert.ok(peer.some(u=>u.endsWith('bridge/action-bridge.html')))
- assert.equal((await page.request.get('http://127.0.0.1:8788/agent-manifest.json')).headers()['access-control-allow-origin'],'*')
+ assert.equal((await manifestResponse).headers()['access-control-allow-origin'],'*')
  for(const file of ['agent-manifest.json','opportunity_board.network.json'])assert.ok(peer.some(url=>url.endsWith('/'+file)))
  assert.ok(peer.every(url=>!new URL(url).search))
  const messages=await page.evaluate(()=>window.outgoing.filter(m=>m?.type==='execute'))
@@ -157,3 +158,11 @@ try{
 await import('./providers.browser.mjs')
 
 await import('./adaptive.browser.mjs')
+await import('./notice.browser.mjs')
+
+await import('./recovery.browser.mjs')
+await import('./demo.browser.mjs')
+await import('./series.browser.mjs')
+await import('./oauth.browser.mjs')
+await import('./partial.browser.mjs')
+await import('./cloud.browser.mjs')

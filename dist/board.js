@@ -1,33 +1,52 @@
 import {studyWindow,isIssueSprint} from './adaptive.js'
 import {extractNotice,CampusStore,iso,shift,personalBrief,validateEntry,cleanEntry,findStudySlots,discoverCourseCodes} from './core.js'
-const key='campusrelay-v3'
+const key='campusrelay-v3',legacyKey='campusrelay-v2'
 let saved,revision=0,stale=false,unsaved=false
-try{saved=JSON.parse(localStorage.getItem(key)||localStorage.getItem('campusrelay-v2')||'null')}catch{}
+try{
+ const current=localStorage.getItem(key)
+ saved=JSON.parse(current||localStorage.getItem(legacyKey)||'null')
+ if(current)revision=Number(saved?.revision)||0
+}catch{}
 export let day=iso(new Date())
 export function restore(data){
- const entries=[],seen=new Set(),links=new Map()
+ const entries=[],seen=new Set()
  for(const item of Array.isArray(data?.entries)?data.entries:[]){
   if(!item||!/^local-[a-z0-9-]{1,80}$/i.test(item?.id)||item.sample||seen.has(item.id)||validateEntry(item))continue
   seen.add(item.id)
-  if(item.studyFor)links.set(item.id,item.studyFor)
   entries.push({...cleanEntry(item,item.id),done:item.done===true,shared:item.shared===true,added:Number(item.added)||0})
+  if(item.studyFor)entries.at(-1).studyFor=item.studyFor
   if(isIssueSprint(item))entries.at(-1).sprintUntil=item.sprintUntil
  }
- for(const entry of entries){
-  const link=links.get(entry.id)
-  if(link&&!entry.shared&&entry.source==='Personal planner'&&entry.tags.includes('Study block')&&entry.start&&entry.end&&
-    entries.some(task=>task.id===link&&task.category==='Academic'))entry.studyFor=link
- }
+ reconcileLinks(entries)
  return new CampusStore(entries,Array.isArray(data?.plan)?data.plan:[])
 }
+
+// A deadline can be deleted, reclassified or made private while a shared
+// booking survives. Keep the booking and detach invalid references.
+function reconcileLinks(entries){
+ const deadlines=new Map(entries.filter(e=>e.category==='Academic'&&e.date).map(e=>[e.id,e]))
+ for(const entry of entries){
+  if(entry.category!=='Academic'&&entry.effort){
+   delete entry.effort
+   delete entry.steps
+   delete entry.priority
+  }
+  if(entry.sprintUntil&&!isIssueSprint(entry))delete entry.sprintUntil
+  if(!entry.studyFor)continue
+  const task=deadlines.get(entry.studyFor)
+  if(!task||entry.shared&&!task.shared||entry.category!=='Schedule'||entry.source!=='Personal planner'||
+     !entry.tags.includes('Study block')||!entry.start||!entry.end)delete entry.studyFor
+ }
+}
 export const store=restore(saved)
-revision=Number(saved?.revision)||0
 const strings=a=>Array.isArray(a)?a.filter(x=>typeof x==='string'&&x.length<=100):[]
 function readPrefs(input){
  const [studyStart,studyEnd]=studyWindow(input||{})
- return {interests:strings(input?.interests),courses:strings(input?.courses),studyStart,studyEnd}
+ const estimates=Object.fromEntries(Object.entries(input?.estimates||{}).filter(([k,v])=>/^[a-z]{1,24}$/.test(k)&&Number.isInteger(v)&&v>0&&v<=1800).slice(0,20))
+ return {estimates,interests:strings(input?.interests),courses:strings(input?.courses),studyStart,studyEnd}
 }
 export const prefs=readPrefs(saved?.prefs)
+saved=null
 export const workspaceState={mode:'default',reason:''}
 export let priorMode=null
 export function undoWorkspaceMode(){
@@ -46,15 +65,45 @@ export function setWorkspaceMode(mode='default',reason=''){
  if(typeof document!=='undefined')document.dispatchEvent(new Event('campuschange'))
  return {previous,mode:next,reason:workspaceState.reason}
 }
-export function persist(){
- let ok=true
- try{
+function writeWorkspace(data){
+ stale=false
  const previous=JSON.parse(localStorage.getItem(key)||'null')
  stale=(previous?.revision||0)!==revision
  if(stale)throw Error('Stale tab')
- localStorage.setItem(key,JSON.stringify({entries:store.entries,plan:store.plan,prefs,revision:revision+1}))
+ localStorage.setItem(key,JSON.stringify({...data,revision:revision+1}))
  revision++
- }catch{ok=false}
+}
+function resetMode(){
+ priorMode=null
+ Object.assign(workspaceState,{mode:'default',reason:''})
+ if(typeof document!=='undefined')document.dispatchEvent(new Event('campusreset'))
+}
+export function resetWorkspace(expectedVersion=store.version){
+ const failure=reason=>({ok:false,durable:false,version:store.version,reason})
+ if(expectedVersion!==store.version)return failure('Workspace changed. Review it before resetting.')
+ const defaults=readPrefs()
+ try{writeWorkspace({entries:[],plan:[],prefs:defaults,reset:true})}
+ catch{return failure(stale?'Another tab changed your workspace. Reload before resetting.':'Could not reset the workspace. Check browser storage and retry.')}
+ store.entries=[]
+ store.plan=[]
+ store.version++
+ Object.assign(prefs,defaults)
+ resetMode()
+ unsaved=false
+ let error=''
+ try{if(localStorage.getItem(legacyKey)!=null)localStorage.removeItem(legacyKey)}
+ catch{error='Workspace reset, but old v2 data could not be removed. Check browser storage and retry.'}
+ if(typeof document!=='undefined'){
+  document.dispatchEvent(new Event('campuschange'))
+  const el=document.querySelector('#storage')
+  if(el){el.hidden=!error;el.textContent=error}
+ }
+ return error?failure(error):{ok:true,durable:true,version:store.version}
+}
+export function persist(){
+ reconcileLinks(store.entries)
+ let ok=true
+ try{writeWorkspace({entries:store.entries,plan:store.plan,prefs})}catch{ok=false}
  unsaved=!ok
  if(typeof document!=='undefined'){
  document.dispatchEvent(new Event('campuschange'))
@@ -87,6 +136,7 @@ if(typeof window!=='undefined'&&window.addEventListener){
    store.version++
    revision=data?.revision||0
    Object.assign(prefs,readPrefs(data?.prefs))
+   if(!data||data.reset===true)resetMode()
    if(el)el.hidden=true
    document.dispatchEvent(new Event('campusremote'))
    document.dispatchEvent(new Event('campuschange'))
@@ -98,7 +148,7 @@ if(typeof window!=='undefined'&&window.addEventListener){
 export function visible(){return store.entries}
 export function shared(){return visible().filter(e=>e.shared===true)}
 export function readPlan(){
- const rows=shared().filter(e=>store.plan.includes(e.id)&&!e.done).map(({providerId,added,...e})=>e)
+ const rows=shared().filter(e=>store.plan.includes(e.id)&&!e.done).map(({providerId,added,studyFor,...e})=>e)
  return {
   version:store.version,
   plan:rows,
@@ -114,7 +164,7 @@ export function savePlan(id,v){
  const r=store.save(id,v)
  if(!r.ok)return r
  const durable=persist()
- const {providerId,added,...entry}=r.entry
+ const {providerId,added,studyFor,...entry}=r.entry
  return {...r,entry,conflicts:readPlan().conflicts,durable}
 }
 export function buildSlyContext(){
@@ -162,4 +212,62 @@ export function loadDemoScenario(today=day){
 export const languages=['Any','Python','TypeScript','JavaScript','Java','Go','Rust','C++','C','Swift','Kotlin','Dart','Ruby','PHP']
 export function publicTags(values){
  return languages.slice(1).filter(lang=>values.some(v=>typeof v==='string'&&v.toLowerCase()===lang.toLowerCase())).slice(0,8)
+}
+
+// Backups carry the planner only. Never serialize the browser storage namespace.
+// Treat imported files as untrusted even when produced by a previous installation.
+const backupFormat='CampusRelay.workspace.v1'
+export const backupLimit=8*1024*1024
+function backupData(input){
+ const {entries,plan,prefs:settings}=input
+ if(input.format!==backupFormat||!Array.isArray(entries)||!Array.isArray(plan)||!settings||
+    !Array.isArray(settings.courses)||!Array.isArray(settings.interests)||
+    !settings.estimates||typeof settings.estimates!=='object'||Array.isArray(settings.estimates))throw Error('Invalid backup')
+ const normalized=readPrefs(settings)
+ if(Object.keys(normalized).some(k=>JSON.stringify(settings[k])!==JSON.stringify(normalized[k])))throw Error('Invalid preferences')
+ const clean=restore({entries:entries.map(e=>({...e,shared:false})),plan})
+ if(clean.entries.length!==entries.length||clean.plan.length!==plan.length)throw Error('Invalid entries or plan')
+ const savedIds=new Set(plan)
+ for(const [i,e] of clean.entries.entries()){
+  const original=entries[i]
+  if(validateEntry(e)||savedIds.has(e.id)&&!e.date||
+     ['studyFor','sprintUntil','effort','dueTime','providerId','connector','syncMode','priority'].some(k=>original[k]&&e[k]!==original[k])||
+     original.done!==undefined&&typeof original.done!=='boolean')throw Error('Invalid workspace record')
+ }
+ return {format:backupFormat,entries:clean.entries,plan:clean.plan,prefs:normalized}
+}
+
+export function exportWorkspace(){
+ const raw=JSON.stringify(backupData({format:backupFormat,entries:store.entries,plan:store.plan,prefs}))
+ if(new Blob([raw]).size>backupLimit)throw Error('Workspace exceeds the 8 MiB backup limit.')
+ return raw
+}
+
+export function reviewWorkspace(raw){
+ if(typeof raw!=='string'||new Blob([raw]).size>backupLimit)throw Error('Invalid backup size')
+ const data=backupData(JSON.parse(raw))
+ return Object.freeze({version:store.version,settings:JSON.stringify(prefs),content:JSON.stringify(data),
+   records:data.entries.length,scheduled:data.plan.length,completed:data.entries.filter(e=>e.done).length})
+}
+
+export function applyWorkspace(review){
+ if(store.entries.length||store.plan.length)return {ok:false,reason:'Restore into an empty workspace to protect your existing records.'}
+ if(!review||review.version!==store.version||review.settings!==JSON.stringify(prefs))return {ok:false,reason:'Workspace changed. Review the backup again.'}
+ let data
+ try{data=backupData(JSON.parse(review.content))}
+ catch{return {ok:false,reason:'Invalid backup. Nothing changed.'}}
+ try{writeWorkspace({entries:data.entries,plan:data.plan,prefs:data.prefs,reset:true})}
+ catch{return {ok:false,reason:stale?'Another tab changed the workspace. Reload before restoring.':'Storage unavailable or full. Nothing changed.'}}
+ store.entries=data.entries
+ store.plan=data.plan
+ Object.assign(prefs,data.prefs)
+ store.version++
+ unsaved=false
+ resetMode()
+ if(typeof document!=='undefined'){
+  const el=document.querySelector('#storage')
+  if(el)el.hidden=true
+  document.dispatchEvent(new Event('campuschange'))
+ }
+ return {ok:true,durable:true}
 }

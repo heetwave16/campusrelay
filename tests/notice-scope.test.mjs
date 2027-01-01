@@ -1,0 +1,118 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {CampusStore,conflicts} from '../dist/core.js'
+import {readNotice,prepareNotice,stageNotice,acceptNotice} from '../dist/notice.js'
+import {now} from './notices.mjs'
+
+const stage=(s,t,p={})=>stageNotice(s,p,prepareNotice(s,readNotice(t,now)),now)
+const add=(s,t)=>s.add(readNotice(t,now)[0]).entry
+test('a new fixed event does not schedule the inbox or depend on an impossible deadline',()=>{
+ const s=new CampusStore()
+ add(s,'Essay due today at 08:30')
+ add(s,'Report due Friday')
+ const before=structuredClone(s.entries)
+ const draft=stage(s,'Lecture today 09:00-10:00')
+ assert.deepEqual(draft.rows,[])
+ assert.ok(acceptNotice(s,{},draft,now))
+ assert.deepEqual(s.entries.slice(0,2),before)
+ assert.equal(s.plan.length,1)
+})
+test('a new task respects existing appointments without scheduling other deadlines',()=>{
+ const s=new CampusStore()
+ const old=add(s,'Exam due today 09:00-10:00')
+ s.save(old.id,s.version)
+ add(s,'Essay due today at 08:30')
+ const draft=stage(s,'Worksheet due today at noon')
+ assert.deepEqual(draft.rows.map(r=>[r.title,r.start]),[['Worksheet','10:00']])
+ assert.ok(acceptNotice(s,{},draft,now))
+ assert.deepEqual(conflicts(s.entries),[])
+ assert.equal(s.entries.filter(x=>x.studyFor).length,1)
+})
+test('a displaced block is repaired without filling its parent task’s unscheduled work',()=>{
+ const s=new CampusStore()
+ assert.ok(acceptNotice(s,{},stage(s,'Project due tomorrow 45 minutes'),now))
+ const task=s.entries.find(e=>e.category==='Academic')
+ task.effort=180
+ const block=s.entries.find(x=>x.studyFor)
+ add(s,'Essay due today at 08:30')
+ const draft=stage(s,'Lab today 09:00-10:00')
+ assert.deepEqual(draft.rows.map(r=>[r.state,r.blockId]),[['move',block.id]])
+ assert.ok(acceptNotice(s,{},draft,now))
+ assert.equal(s.entries.find(x=>x.id===task.id).effort,180)
+ assert.equal(s.entries.find(x=>x.id===block.id).start,'10:00')
+ assert.deepEqual(conflicts(s.entries),[])
+})
+test('an impossible displacement cannot save any part of a batch or remember estimates',()=>{
+ const s=new CampusStore(),prefs={}
+ assert.ok(acceptNotice(s,prefs,stage(s,'Worksheet due today at 09:45'),now))
+ const before=structuredClone([s.entries,s.plan,s.version])
+ const records=readNotice('Lab today 09:00-10:00; Report due Friday',now)
+ records[1].remember=true
+ const draft=stageNotice(s,prefs,records,now)
+ assert.ok(draft.error||draft.rows.some(r=>r.state==='blocked'))
+ assert.equal(acceptNotice(s,prefs,draft,now),false)
+ assert.deepEqual([s.entries,s.plan,s.version],before)
+ assert.deepEqual(prefs,{})
+})
+test('duplicate provider records fail during staging without throwing or writing',()=>{
+ const s=new CampusStore()
+ const e={...readNotice('Report due Friday',now)[0],providerId:'Classroom:1:2'}
+ s.add(e)
+ assert.match(stageNotice(s,{},[e],now).error,/already imported/i)
+ assert.equal(s.entries.length,1)
+})
+test('a lab change shows one moved and one unchanged session without approving unrelated work',()=>{
+ const s=new CampusStore()
+ assert.ok(acceptNotice(s,{},stage(s,'Worksheet due tomorrow; Project due Friday 45 min'),now))
+ const untouched=s.entries.find(x=>x.studyFor===s.entries[1].id)
+ const draft=stage(s,'Lab today 09:00-09:45')
+ assert.deepEqual(draft.rows.map(r=>r.state),['move','saved'])
+ assert.equal(draft.rows[1].blockId,untouched.id)
+ assert.ok(acceptNotice(s,{},draft,now))
+ assert.deepEqual(s.entries.find(x=>x.id===untouched.id),untouched)
+ assert.deepEqual(conflicts(s.entries),[])
+})
+test('a dated academic meeting occupies time without being silently added to the saved plan',()=>{
+ const s=new CampusStore()
+ const meeting=add(s,'Exam today 09:00-10:00')
+ meeting.category='Academic'
+ assert.match(stage(s,'Lab today 09:00-10:00').error,/overlap/i)
+ const draft=stage(s,'Worksheet due today at noon')
+ assert.equal(draft.rows[0].start,'10:00')
+ assert.ok(acceptNotice(s,{},draft,now))
+ assert.equal(s.plan.includes(meeting.id),false)
+ assert.deepEqual(conflicts(s.entries),[])
+})
+test('moving an existing timed academic record cannot introduce a new clash',()=>{
+ const s=new CampusStore()
+ const meeting=add(s,'Exam today 09:00-10:00')
+ Object.assign(meeting,{title:'Exam',category:'Academic'})
+ s.save(meeting.id,s.version)
+ assert.ok(acceptNotice(s,{},stage(s,'Lab tomorrow 09:00-10:00'),now))
+ const draft=stage(s,'Exam moved to tomorrow')
+ assert.match(draft.error,/overlap/i)
+ assert.equal(acceptNotice(s,{},draft,now),false)
+ assert.deepEqual(conflicts(s.entries),[])
+})
+
+test('a partial plan requires separate approval and can recover the remaining work after an extension',()=>{
+ const s=new CampusStore()
+ const lab=stage(s,'Lab today 09:30–10:00')
+ assert.ok(acceptNotice(s,{},lab,now))
+ const proposal=stage(s,'History essay due today at 10:30, 90 minutes')
+ assert.ok(proposal.partial)
+ assert.deepEqual(proposal.rows.map(r=>[r.state,r.duration]),[['new',30],['new',30],['blocked',30]])
+ assert.equal(acceptNotice(s,{},proposal,now),false)
+ assert.equal(acceptNotice(s,{},proposal,new Date('2026-12-28T09:25'),true),false)
+ assert.equal(s.plan.length,1)
+ assert.ok(acceptNotice(s,{},proposal,now,true))
+ assert.equal(s.plan.length,3)
+ assert.equal(acceptNotice(s,{},proposal,now,true),false)
+ const later=stage(s,'History essay extended to tomorrow at noon')
+ assert.equal(later.rows.filter(r=>r.state==='new').length,1)
+ assert.equal(later.rows.find(r=>r.state==='new').duration,30)
+ assert.ok(acceptNotice(s,{},later,now))
+ assert.equal(s.plan.length,4)
+ assert.equal(s.entries.filter(e=>e.category==='Academic').length,1)
+ assert.deepEqual(conflicts(s.entries),[])
+})

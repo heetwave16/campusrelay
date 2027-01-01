@@ -1,5 +1,5 @@
-import {sync as fetchProvider,connectorRequirements} from './providers.js'
-import {parseCalendar,parseEml,extractNotice,prepareImport,extractCourseCode,safeUrl,iso,scrub} from './core.js'
+import {sync as fetchProvider,connectorRequirements,providerJson,milestoneDay} from './providers.js'
+import {parseCalendar,parseEml,extractNotice,prepareImport,extractCourseCode,safeUrl,scrub} from './core.js'
 
 export async function digest(text){
  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))
@@ -58,6 +58,11 @@ export async function readExport(kind,raw,filename=''){
  }
  return {out,skipped}
 }
+// Preserve legacy identifiers in storage. Repository and assigned-item
+// endpoints refer to the same issue database ID. Milestone IDs are separate.
+export function providerIdentity(id){
+ return id?.replace(/^GitHub:(?:Issue|Pull request):(\d+)$/,'GitHub:$1')
+}
 export async function githubFeed(name,token='',request=fetch){
  const target=name.trim()
  if(!/^[\w-]+(?:\/[\w.-]+)?$/.test(target)||/\/(?:\.|\.\.)$/.test(target))throw Error('Enter username or owner/repo')
@@ -65,18 +70,36 @@ export async function githubFeed(name,token='',request=fetch){
  const get=async path=>{
   const r=await request('https://api.github.com/'+path,{headers:token?{Authorization:'Bearer '+token}:{},credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000)})
   if(!r.ok)throw Error('GitHub HTTP '+r.status+' · check access or API limits')
-  return r.json()
+  const data=await providerJson(r)
+  const items=repo?data:data?.items
+  if(!Array.isArray(items))throw Error('Invalid GitHub response')
+  return {items:items.slice(0,50),truncated:items.length>=50||!!data.incomplete_results}
  }
- const results=repo?await Promise.all(['issues','milestones'].map(k=>get('repos/'+target+'/'+k+'?state=open&per_page=50'))):[(await get('search/issues?q='+encodeURIComponent('is:open involves:'+target)+'&per_page=50')).items,[]]
- const out=[]
- for(const [i,list] of results.entries())for(const x of list){
-  const tag=i?'Milestone':x.pull_request?'Pull request':'Issue'
-  const date=i?x.due_on:x.milestone?.due_on
-  const title=scrub(x.title||'').slice(0,180)
-  const code=extractCourseCode(title+' '+target)
-  out.push({providerId:'GitHub:'+tag+':'+x.id,category:date||code?'Academic':'Opportunity',source:'GitHub · '+target,title,date:date?iso(new Date(date)):'',detail:scrub(x.body||'').slice(0,2500),tags:[tag,target.slice(0,45)],courseCode:code,url:safeUrl(x.html_url)})
+ const paths=repo?['issues','milestones'].map(k=>'repos/'+target+'/'+k+'?state=open&per_page=50'):
+  ['search/issues?q='+encodeURIComponent('is:open involves:'+target)+'&per_page=50']
+ const results=await Promise.allSettled(paths.map(get))
+ if(results.every(r=>r.status==='rejected'))throw results[0].reason
+ const out=[],warnings=[]
+ let skipped=0,truncated=false
+ for(const [i,result] of results.entries()){
+  if(result.status==='rejected'){
+   const status=result.reason?.message?.match(/HTTP [0-9]{3}/)?.[0]
+   warnings.push('GitHub '+(i?'milestones':'issues')+' unavailable'+(status?' ('+status+')':'')+'. Retry to check missing records.')
+   continue
+  }
+  truncated||=result.value.truncated
+  for(const x of result.value.items){
+   if(!Number.isSafeInteger(x?.id)||x.id<1||typeof x.title!=='string'||!x.title.trim()){skipped++;continue}
+   const tag=i?'Milestone':x.pull_request?'Pull request':'Issue'
+   const due=i?x.due_on:x.milestone?.due_on
+   const date=milestoneDay(due)
+   if(date===null){skipped++;continue}
+   const title=scrub(x.title).slice(0,180)
+   const code=extractCourseCode(title+' '+target)
+   out.push({providerId:'GitHub:'+tag+':'+x.id,category:date||code?'Academic':'Opportunity',source:'GitHub · '+target,title,date,detail:scrub(x.body||'').slice(0,2500),tags:[tag,target.slice(0,45)],courseCode:code,url:safeUrl(x.html_url)})
+  }
  }
- return {out,skipped:0,truncated:results.some(a=>a.length===50)}
+ return {out,skipped,truncated,warning:warnings.join(' ')}
 }
 export async function browserFeed(kind,target,token){
  if(kind==='GitHub')return githubFeed(target,token)
@@ -85,8 +108,29 @@ export async function browserFeed(kind,target,token){
   if(!url)throw Error('Invalid calendar feed')
   const res=await fetch(url,{credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000)})
   if(!res.ok)throw Error('Calendar HTTP '+res.status)
-  return readExport(kind,await res.text())
+  return readExport(kind,await readCalendarResponse(res))
  }
  if(!token)throw Error('Use a local file or supply a short-lived access token.')
  return fetchProvider(kind,{[connectorRequirements[kind][0]]:token,SLACK_CHANNEL:target,USER_TIMEZONE:Intl.DateTimeFormat().resolvedOptions().timeZone},(url,opts)=>fetch(url,{...opts,credentials:'omit',referrerPolicy:'no-referrer'}))
+}
+
+// Count decoded response bytes too. Compressed and chunked feeds may omit a useful length.
+export async function readCalendarResponse(response){
+ const limit=2000000
+ if(Number(response.headers.get('content-length'))>limit){
+  await response.body?.cancel()
+  throw Error('Calendar exceeds 2 MB')
+ }
+ if(!response.body)return ''
+ const reader=response.body.getReader(),decoder=new TextDecoder()
+ let size=0,text=''
+ try{
+  while(true){
+   const {done,value}=await reader.read()
+   if(done)return text+decoder.decode()
+   size+=value.byteLength
+   if(size>limit){await reader.cancel();throw Error('Calendar exceeds 2 MB')}
+   text+=decoder.decode(value,{stream:true})
+  }
+ }finally{reader.releaseLock()}
 }

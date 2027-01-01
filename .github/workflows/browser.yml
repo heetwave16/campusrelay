@@ -1,5 +1,5 @@
 name: Browser integration
-on: [workflow_dispatch, push]
+on: [workflow_dispatch, push, pull_request]
 permissions:
   contents: read
 jobs:
@@ -13,8 +13,24 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --no-save --ignore-scripts playwright@1.56.1
-      - run: |
-          node server.mjs &
-          trap 'kill $!' EXIT
-          CHROME="$(command -v google-chrome)" node tests/browser.mjs
+      - run: npm install --no-save --ignore-scripts playwright@1.64.1
+      - run: npm run build
+      - run: CHROME="$(command -v google-chrome)" npm run test:browser
+  conformance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm run build:vercel
+      - uses: actions/checkout@v4
+        with:
+          repository: cognizant-ai-labs/agentic-web
+          ref: a5efcf59148eebb7f37a97874532f9f6d03637df
+          path: .conformance
+          persist-credentials: false
+      - run: CHROME="$(command -v google-chrome)" node tests/local-conformance.mjs .conformance/conformance/check_site.mjs

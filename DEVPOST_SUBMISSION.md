@@ -12,15 +12,15 @@ During the challenge we extended the open browser runtime with student-specific 
 
 ### Technological Implementation
 
-Two HTTPS origins publish separate JSON networks, browser runtimes and action bridges. A campus coordinator routes questions to four specialists. The board has its own guide and search agent. The no-key search uses the board’s read-only action directly. Chat uses a visitor-selected provider. Agent writes require confirmation. Developer mode shows consent, action receipts and which context fields stayed behind.
+Two HTTPS origins publish separate JSON networks, browser runtimes and action bridges. A campus coordinator routes questions to four specialists. The board has its own guide and search agent. The no-key search uses the board’s read-only action directly. A model-driven handoff produces the same structured receipt. One approval covers one search, and only returned issue records become candidates for a sprint. Chat uses a visitor-selected provider. Agent writes require confirmation. Developer mode shows consent, action receipts and which context fields stayed behind.
 
 ### Design
 
-The first screen starts empty. One click adds seven labeled synthetic notices. The student can approve an entire week, add a clashing lab in another tab, watch the planner repair just that session and export an iCalendar file. Declining a board request returns the student to the same workspace.
+The first screen starts empty. One click adds seven labeled synthetic notices. The student can approve an entire week, try a lab change at an existing study time, inspect the proposed repair and export an iCalendar file. Declining a board request returns the student to the same workspace.
 
 ### Potential Impact
 
-Students can try a real planning decision without giving a campus account to an external directory. A campus club could publish its own board while students keep their schedules local. Other teams can reuse our [Node preflight CLI](https://github.com/heetwave16/campusrelay/blob/main/tools/preflight.mjs) to catch broken tool references, broad caller policies and common credential patterns before publishing.
+In our synthetic schedule, a 45-minute lab displaced one of two study sessions. The planner moved that session before its deadline, preserved the second and retained both across reload. This demonstrates the workflow. Measuring missed deadlines or time saved requires a student pilot. A campus club could publish its own board while students keep their schedules local. Other teams can reuse our [Node preflight CLI](https://github.com/heetwave16/campusrelay/blob/main/tools/preflight.mjs) to catch broken tool references, broad caller policies and common credential patterns before publishing.
 
 ### Quality of the Idea
 
@@ -50,6 +50,6 @@ Use a fresh profile and record your own browser and voice. Keep the credentials 
 
 ## Before submitting
 
-- Verify both links after merge. Attach [Adaptive-week.jpg](submission/Adaptive-week.jpg), captured from the running synthetic scenario.
+- Verify both links after merge. Attach [Lab-change.png](submission/Lab-change.png), captured from the running synthetic scenario.
 - Upload the human-narrated video publicly to YouTube, under two minutes. Use only material you have permission to show.
 - If claiming Otari usage, test with your own account, include the matching email privately in Devpost and confirm the feedback matches your experience. Never record a key.

@@ -16,7 +16,7 @@ for(const root of ['dist','docs'])test(root+' binds recognized keys to their pro
  assert.equal(loadTabByokSetup(null).key,'')
 })
 test('production surfaces share the same runtime and pass static preflight',()=>{
- for(const file of ['byok','runner','ui','engine','index','remote','otari-connect'])
+ for(const file of ['actions','byok','runner','ui','engine','index','remote','otari-connect'])
   assert.ok(readFileSync('dist/runtime/'+file+'.js').equals(readFileSync('docs/runtime/'+file+'.js')))
  const r=spawnSync(process.execPath,['tools/preflight.mjs','dist','docs'],{encoding:'utf8'})
  assert.equal(r.status,0,r.stderr)
@@ -33,4 +33,14 @@ test('preflight rejects unresolved references, wildcard origins and secrets with
   for(const term of ['unresolved','allowlist','possible credential'])assert.ok(r.stderr.includes(term))
   assert.ok(!r.stderr.includes(value))
  }finally{rmSync(dir,{recursive:true,force:true})}
+})
+
+for(const root of ['dist','docs'])test(root+' binds network assets to the consented folder and restricts page scripts',async()=>{
+ const {resolveUrl}=await import('../'+root+'/runtime/remote.js')
+ const base='https://example.test/campusrelay'
+ for(const path of ['../other','https://other.test/config','//other.test/config','%2e%2e/config','./config?q=1'])
+  assert.throws(()=>resolveUrl(base,path))
+ for(const path of ['/links.json','./links.json',base+'/links.json'])
+  assert.equal(resolveUrl(base,path),base+'/links.json')
+ assert.match(readFileSync(root+'/index.html','utf8'),/Content-Security-Policy" content="script-src 'self'; object-src 'none'; base-uri 'none'/)
 })

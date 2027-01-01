@@ -1,14 +1,16 @@
-import {planWeek} from './adaptive.js'
+import {planWeek,studySlot,cutoffFor,studyWindow} from './adaptive.js'
 import {
   store, prefs, day, persist, visible, savePlan, shared, readPlan,
-  setWorkspaceMode, workspaceState
+  setWorkspaceMode, workspaceState, resetWorkspace
 } from './board.js'
 import {
   extractNotice, parseCalendar, parseEml, prepareImport, validateEntry, cleanEntry,
   calendarText, findStudySlots, discoverCourseCodes, courseList,
-  minutes, clock, shift, safeUrl
+  minutes, clock, shift, safeUrl, iso
 } from './core.js'
 import { peerURL } from './peer-config.js'
+import {providerJson} from './providers.js'
+import { readCalendarResponse } from './intake.js'
 
 function sharedCourses(){
  const codes=discoverCourseCodes(shared())
@@ -60,6 +62,13 @@ function currentMinutes(now = new Date()) {
   return Math.max(540, Math.ceil((now.getHours() * 60 + now.getMinutes()+now.getSeconds()/60) / 15) * 15)
 }
 
+async function approved(item,name,signal){
+ if(signal?.aborted)return false
+ if(typeof window==='undefined')return true
+ const accepted=await globalThis.__campusUi?.propose?.(item,name,signal)
+ return Boolean(accepted&&!signal?.aborted)
+}
+
 export function registerActions(registry) {
   const catalog={}
   const actions={register(def){catalog[def.name]=def;registry.register(def)}}
@@ -102,10 +111,42 @@ export function registerActions(registry) {
       const records = bounded(plan)
       // Recompute from shared records only. A reason or time change in the private draft
       // could reveal an appointment even if its title were redacted.
-      const studyDraft=planWeek({entries:shared(),plan:store.plan}).slice(0,8).map(r=>({
+      const disclosed=shared()
+      const draft=planWeek({entries:disclosed,plan:store.plan})
+      const project=r=>({
         deadlineId:r.taskId, title:r.title, due:r.due, dueTime:r.exact?r.cutoff:undefined,
-        date:r.date,start:r.start,end:r.end,reason:r.reason
-      }))
+        date:r.date,start:r.start,end:r.end,durationMinutes:r.duration,state:r.state,reason:r.reason
+      })
+      const studyDraft=draft.slice(0,8).map(project)
+      const deadlines=disclosed.filter(e=>e.category==='Academic'&&!e.done&&e.date)
+      const progress=new Map(deadlines.map(e=>[e.id,{
+        deadlineId:e.id,title:e.title,source:e.source,due:e.date,dueTime:cutoffFor(e,'')||undefined,
+        estimatedMinutes:e.effort,completedMinutes:0,reservedMinutes:0,proposedMinutes:0,blockedMinutes:0
+      }]))
+      const pinned=new Set(store.plan)
+      for(const e of disclosed){
+        const item=progress.get(e.studyFor)
+        if(item&&e.done&&pinned.has(e.id)&&e.start&&e.end)item.completedMinutes+=minutes(e.end)-minutes(e.start)
+      }
+      for(const row of draft){
+        const item=progress.get(row.taskId)
+        if(!item)continue
+        const field=row.state==='saved'?'reservedMinutes':row.state==='blocked'?'blockedMinutes':'proposedMinutes'
+        item[field]+=row.duration
+      }
+      const byDue=(a,b)=>(a.due+(a.dueTime||'20:00')).localeCompare(b.due+(b.dueTime||'20:00'))
+      const nowMinute=currentMinutes()
+      const elapsed=e=>e.due<today||e.due===today&&!!e.dueTime&&minutes(e.dueTime)<=nowMinute
+      const past=[...progress.values()].filter(elapsed).sort((a,b)=>byDue(b,a))
+      const upcoming=[...progress.values()].filter(e=>!elapsed(e)&&(e.reservedMinutes||e.proposedMinutes||e.completedMinutes||e.blockedMinutes)).sort(byDue)
+      const next=draft.reduce((pick,r)=>r.start&&(!pick||r.date+r.start<pick.date+pick.start)?r:pick,null)
+      const blocked=draft.filter(r=>r.state==='blocked')
+      const risks=new Map()
+      for(const row of blocked){
+        if(!risks.has(row.taskId))risks.set(row.taskId,{...project(row),sessions:0,blockedMinutes:0})
+        risks.get(row.taskId).sessions++
+        risks.get(row.taskId).blockedMinutes+=row.duration
+      }
       return {
         ok: true,
         version,
@@ -114,11 +155,16 @@ export function registerActions(registry) {
         workspaceMode,
         plan: records,
         studyDraft,
+        studyProgress:upcoming.slice(0,8),
+        pastDueUnconfirmed:past.slice(0,4),
+        nextStudy:next?project(next):undefined,
+        blockedCount:blocked.length,
+        blockedRisks:[...risks.values()].slice(0,8),
         draftScope:'Shared notices only, using 09:00 to 20:00. Check the private plan on screen before approval. No changes saved.',
         conflicts: conflicts.slice(0, 20),
         freeSlots: freeSlots.slice(0, 8),
         icsEventCount: shared().filter(x => store.plan.includes(x.id) && !x.done && x.date).length,
-        truncated: records.length < plan.length || conflicts.length > 20
+        truncated: past.length>4||upcoming.length>8||records.length < plan.length || conflicts.length > 20 || studyDraft.length < draft.length
       }
     }
   })
@@ -136,10 +182,10 @@ export function registerActions(registry) {
       },
       additionalProperties: false
     },
-    execute: async ({ id, expectedVersion }) => {
+    execute: async ({ id, expectedVersion }, {signal}={}) => {
       const item=shared().find(e=>e.id===id&&!e.done)
       if(!item?.date||store.version!==expectedVersion)return {ok:false,reason:'Read the current plan and select a dated shared item.'}
-      if(typeof window!=='undefined'&&!await globalThis.__campusUi?.propose?.(item,'save_to_plan'))return {ok:false,reason:'Cancelled'}
+      if(!await approved(item,'save_to_plan',signal))return {ok:false,reason:'Cancelled'}
       const result = savePlan(id, expectedVersion)
       if (!result.ok) return { ok: false, reason: result.reason }
       const { entry, version, durable, conflicts } = result
@@ -169,7 +215,7 @@ export function registerActions(registry) {
       },
       additionalProperties: false
     },
-    execute: async ({ rawText, source = '', shareWithAI = false, addToPlan = false }) => {
+    execute: async ({ rawText, source = '', shareWithAI = false, addToPlan = false }, {signal}={}) => {
       const extracted = extractNotice(rawText, new Date(day + 'T12:00:00'))
       const candidate = prepareImport({
         ...extracted,
@@ -180,7 +226,7 @@ export function registerActions(registry) {
       if(addToPlan){
         if(!candidate.date)return {ok:false,reason:'Choose a date before adding this notice to the plan.'}
         const preview={...candidate,shared:Boolean(shareWithAI)}
-        if(typeof window!=='undefined'&&!await globalThis.__campusUi?.propose?.(preview,'parse_and_add_notice'))return {ok:false,reason:'Cancelled'}
+        if(!await approved(preview,'parse_and_add_notice',signal))return {ok:false,reason:'Cancelled'}
       }
       const res = store.add(candidate)
       if (!res.ok) return { ok: false, reason: res.reason }
@@ -237,7 +283,7 @@ export function registerActions(registry) {
       },
       additionalProperties: false
     },
-    execute: async ({ expectedVersion, strategy, firstId, secondId, targetId, newDate, newStart, newEnd, shiftMinutes = 60 }) => {
+    execute: async ({ expectedVersion, strategy, firstId, secondId, targetId, newDate, newStart, newEnd, shiftMinutes = 60 }, {signal}={}) => {
       if(expectedVersion!==undefined&&expectedVersion!==store.version)return {ok:false,reason:'Plan changed. Refresh first.'}
       const planState = readPlan()
       const pair = (firstId && secondId)
@@ -288,7 +334,7 @@ export function registerActions(registry) {
       }
 
       const revision=store.version
-      if(typeof window!=='undefined' && !await globalThis.__campusUi?.propose?.({...entry,previousSlot}))return {ok:false,reason:'Cancelled'}
+      if(!await approved({...entry,previousSlot},'resolve_schedule_conflict',signal))return {ok:false,reason:'Cancelled'}
       if(revision!==store.version || (entry.start&&unavailable(entry.date,entry.start,entry.end,entry.id)))return {ok:false,reason:'Slot changed. Review the plan again.'}
       Object.assign(original,entry)
       store.version++
@@ -310,7 +356,7 @@ export function registerActions(registry) {
   actions.register({
     name: 'schedule_study_block',
     effect: 'irreversible',
-    description: 'Calculate real open gaps before an upcoming deadline and lock a study block into the student plan (updating .ics calendar export state). Requires user confirmation.',
+    description: 'Open the approval card for a shared study block. Pass deadlineId and expectedVersion from read_plan. Omit date and start for first available. The student reviews the exact time before saving. No external calendar write.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -324,39 +370,37 @@ export function registerActions(registry) {
       },
       additionalProperties: false
     },
-    execute: async ({ title = '', courseCode = '', deadlineId = '', date = '', start = '', durationMinutes = 45, expectedVersion } = {}) => {
+    execute: async (args={}, {signal}={}) => {
+      const {title='',courseCode='',deadlineId='',date='',start='',durationMinutes=45,expectedVersion}=args
       if (expectedVersion !== undefined && expectedVersion !== store.version) {
         return { ok: false, reason: 'The plan changed. Read the current plan first.' }
       }
-      const sharedItems = shared().filter(e => !e.done)
-      const targetDeadline = deadlineId
-        ? sharedItems.find(e => e.id === deadlineId)
-        : sharedItems
-            .filter(e => e.category === 'Academic' && e.date >= day && (!courseCode || [e.title, e.detail, e.courseCode || '', ...e.tags].join(' ').toLowerCase().includes(courseCode.toLowerCase())))
-            .sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'))[0]
-
-      if ((deadlineId && !targetDeadline?.date) || Boolean(date)!==Boolean(start)) return {ok:false,reason:'Check the deadline and supply date and start together.'}
-      const deadlineDate = targetDeadline?.date || shift(day, 7)
-      const cutoff=targetDeadline?.start || targetDeadline?.dueTime || targetDeadline?.detail?.match(/^Check time before planning · (\d{2}:\d{2})/)?.[1]
-      let chosen = null
-      if (date && start) {
-        if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(start)) return { ok: false, reason: 'Enter a valid HH:MM start time.' }
-        const endMin = minutes(start) + durationMinutes
-        if (endMin > 1439) return { ok: false, reason: 'Study block must end before midnight.' }
-        chosen = { date, start, end: clock(endMin) }
-      } else {
-        const gaps = findStudySlots(visible(), store.plan, day, durationMinutes, deadlineDate, 7, currentMinutes())
-        chosen = gaps[0]
+      const explicit='date' in args||'start' in args
+      if([date,start,title,courseCode,deadlineId].some(v=>typeof v!=='string')||
+         !Number.isInteger(durationMinutes)||durationMinutes<15||durationMinutes>240||
+         explicit&&(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date||
+                    !/^([01]\d|2[0-3]):[0-5]\d$/.test(start))){
+        return {ok:false,reason:'Supply a valid date and start together and 15 to 240 whole minutes.'}
       }
-      if (!chosen) return { ok: false, reason: 'No open study gap of that duration found before the deadline.' }
-
-      if (unavailable(chosen.date,chosen.start,chosen.end) || chosen.date>deadlineDate ||
-          (chosen.date===deadlineDate && cutoff && chosen.end>cutoff))
-        return {ok:false,reason:'Choose a free future slot before the deadline.'}
-      const blockTitle = title.trim() || `Study · ${targetDeadline ? targetDeadline.title : (courseCode ? `${courseCode} focus` : 'Focus session')}`
+      const now=new Date(),today=iso(now),[,until]=studyWindow(prefs)
+      const current=now.getHours()*60+now.getMinutes()
+      const deadlines=shared().filter(e=>!e.done&&e.category==='Academic'&&
+        (e.date>today||e.date===today&&minutes(cutoffFor(e,until))>current))
+      const targetDeadline=deadlineId
+        ? deadlines.find(e=>e.id===deadlineId)
+        : deadlines.filter(e=>!courseCode||[e.title,e.detail,e.courseCode||'',...e.tags].join(' ').toLowerCase().includes(courseCode.toLowerCase()))
+          .sort((a,b)=>(a.date+cutoffFor(a,until)).localeCompare(b.date+cutoffFor(b,until)))[0]
+      if(deadlineId&&!targetDeadline)return {ok:false,reason:'Select an upcoming shared academic deadline.'}
+      const chosen=studySlot(store,prefs,targetDeadline,durationMinutes,date,start,now)
+      if(!chosen)return {ok:false,reason:'Choose a free future slot within study hours before the deadline.'}
+      const blockTitle=(title.trim()||'Study · '+(targetDeadline?.title||(courseCode?courseCode+' focus':'Focus session'))).slice(0,180)
       const revision=store.version
-      if(typeof window!=='undefined' && !await globalThis.__campusUi?.propose?.({...chosen,title:blockTitle}))return {ok:false,reason:'Cancelled'}
-      if(revision!==store.version || unavailable(chosen.date,chosen.start,chosen.end))return {ok:false,reason:'Slot changed. Review the plan again.'}
+      if(!await approved({...chosen,title:blockTitle,shared:true},'schedule_study_block',signal))return {ok:false,reason:'Cancelled'}
+      if(signal?.aborted||revision!==store.version||
+         targetDeadline&&(!targetDeadline.shared||targetDeadline.done||!store.entries.includes(targetDeadline))||
+         !studySlot(store,prefs,targetDeadline,durationMinutes,chosen.date,chosen.start)){
+        return {ok:false,reason:'Slot changed. Review the plan again.'}
+      }
       const tags = ['Study block']
       if (courseCode) tags.push(courseCode)
       else if (targetDeadline?.courseCode) tags.push(targetDeadline.courseCode)
@@ -373,6 +417,7 @@ export function registerActions(registry) {
         courseCode: courseCode || targetDeadline?.courseCode || ''
       })
       if (!res.ok) return { ok: false, reason: res.reason }
+      if(targetDeadline)res.entry.studyFor=targetDeadline.id
       res.entry.shared = true
       res.entry.added = Date.now()
       const saved = store.save(res.entry.id, store.version)
@@ -442,7 +487,7 @@ export function registerActions(registry) {
         return {
           ok: true,
           courseCode: code,
-          tracked: prefs.courses.some(c => c.toLowerCase() === code.toLowerCase()),
+          tracked: sharedCourses().some(c => c.toLowerCase() === code.toLowerCase()),
           items: bounded(matches),
           total: matches.length
         }
@@ -467,21 +512,26 @@ export function registerActions(registry) {
       },
       additionalProperties: false
     },
-    execute: async ({ feedType, content = '', url = '', repo = '', shareWithAI = false }) => {
-      let candidates = []
+    execute: async ({ feedType, content = '', url = '', repo = '', shareWithAI = false }, {signal}={}) => {
+      const revision=store.version
+      const timeout=AbortSignal.timeout(10000)
+      const requestSignal=signal?AbortSignal.any([signal,timeout]):timeout
+      let candidates = [],cancellations=[]
       let skipped = 0
       if (feedType === 'ics_text') {
         if (!content.trim()) return { ok: false, reason: 'Provide .ics calendar text in content.' }
         const parsed = parseCalendar(content)
+        cancellations=parsed.cancellations||[]
         candidates = parsed.out
         skipped = parsed.skipped
       } else if (feedType === 'ics_url') {
         const target = safeUrl(url)
         if (!target) return { ok: false, reason: 'Provide a valid HTTP/HTTPS .ics URL.' }
-        const resp = await fetch(target, { credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error', signal: AbortSignal.timeout(10000) })
+        const resp = await fetch(target, { credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error', signal: requestSignal })
         if (!resp.ok) return { ok: false, reason: `Calendar URL returned HTTP ${resp.status}.` }
-        const text = await resp.text()
+        const text = await readCalendarResponse(resp)
         const parsed = parseCalendar(text)
+        cancellations=parsed.cancellations||[]
         candidates = parsed.out.map(item => ({ ...item, url: item.url || '', source: `ICS feed · ${new URL(target).hostname}` }))
         skipped = parsed.skipped
       } else if (feedType === 'slack_json') {
@@ -491,6 +541,7 @@ export function registerActions(registry) {
           arr = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.messages) ? parsed.messages : null
         } catch { arr = null }
         if (!arr) return { ok: false, reason: 'Provide a valid Slack JSON message array.' }
+        skipped+=Math.max(0,arr.length-50)
         for (const msg of arr.slice(0, 50)) {
           if (typeof msg?.text !== 'string' || !msg.text.trim()) { skipped++; continue }
           const tsDate = Number(msg.ts) ? new Date(Number(msg.ts) * 1000) : new Date(day + 'T12:00:00')
@@ -510,10 +561,10 @@ export function registerActions(registry) {
           credentials: 'omit',
           referrerPolicy: 'no-referrer',
           redirect: 'error',
-          signal: AbortSignal.timeout(10000)
+          signal: requestSignal
         })
         if (!resp.ok) return { ok: false, reason: `GitHub API returned HTTP ${resp.status}.` }
-        const list = await resp.json()
+        const list = await providerJson(resp)
         if (!Array.isArray(list)) return { ok: false, reason: 'Unexpected GitHub response.' }
         for (const issue of list) {
           if (!issue?.title || issue.pull_request || !safeUrl(issue.html_url)) { skipped++; continue }
@@ -530,6 +581,11 @@ export function registerActions(registry) {
         }
       }
 
+      if(signal?.aborted)return {ok:false,reason:'Cancelled'}
+      if(revision!==store.version)return {ok:false,reason:'Workspace changed during import. Review the source again.'}
+      const existingCalendarIds=new Set(store.entries.map(e=>e.providerId).filter(id=>id?.startsWith('ical:')))
+      if(cancellations.some(id=>existingCalendarIds.has(id))||candidates.some(e=>existingCalendarIds.has(e.providerId)))return {ok:false,reason:'Review existing calendar entries in Sources before importing changes.'}
+      skipped+=Math.max(0,candidates.length-25)
       const imported = []
       const seen = new Set(store.entries.map(e => `${e.title}::${e.date}::${e.start}::${e.source}`))
       for (const raw of candidates.slice(0, 25)) {
@@ -547,9 +603,10 @@ export function registerActions(registry) {
           skipped++
         }
       }
-      const durable = imported.length ? persist() : true
+      const durable = imported.length > 0 && persist()
       return {
-        ok: true,
+        ok: imported.length>0,
+        ...(!imported.length?{reason:'No new usable records. Check the source, dates and duplicate entries.'}:{}),
         feedType,
         importedCount: imported.length,
         skippedCount: skipped,
@@ -612,8 +669,6 @@ export function registerActions(registry) {
    inputSchema:{type:'object',required:['expectedVersion'],properties:{expectedVersion:{type:'integer',minimum:1}},additionalProperties:false},
    execute:({expectedVersion})=>{
     if(expectedVersion!==store.version||!globalThis.confirm?.('Permanently remove all '+store.entries.length+' notices, your plan and preferences on this device?'))return {ok:false,reason:'Stale or cancelled'}
-    store.entries=[];store.plan=[];prefs.interests=[];prefs.courses=[];store.version++
-    setWorkspaceMode('default')
-    return {ok:true,durable:persist(),version:store.version}
+    return resetWorkspace(expectedVersion)
    }})
 }

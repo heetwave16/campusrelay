@@ -21,8 +21,13 @@ export async function fetchText(url) {
 
 // Resolve a relative path against an origin base.
 export function resolveUrl(base, path) {
-  if (/^https?:\/\//i.test(path)) return path;
-  return base.replace(/\/$/, "") + (path.startsWith("/") ? path : "/" + path);
+  const folder = new URL(base.replace(/\/$/, "") + "/");
+  const target = new URL(path.replace(/^\//, ""), folder);
+  if (target.origin !== folder.origin || !target.pathname.startsWith(folder.pathname) ||
+      target.username || target.password || target.search || target.hash || path.startsWith("//")) {
+    throw new Error("Network assets must stay within the approved folder");
+  }
+  return target.href;
 }
 
 // Caches compiled peer sessions and enforces cycle + depth limits across hops.

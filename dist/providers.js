@@ -1,6 +1,6 @@
 // Shared adapters. Only provider-owned HTTPS endpoints receive credentials.
 // Every response is a bounded preview. Nothing is persisted here.
-import {extractNotice,iso,clock,safeUrl,prepareImport,validateEntry} from './core.js'
+import {extractNotice,extractCourseCode,iso,clock,safeUrl,prepareImport,validateEntry} from './core.js'
 
 const google = Object.freeze(['GOOGLE_ACCESS_TOKEN'])
 const microsoft = Object.freeze(['MICROSOFT_ACCESS_TOKEN'])
@@ -29,11 +29,42 @@ function dateReader(zone){
 }
 const trim=(s,max)=>typeof s==='string'?s.trim().slice(0,max):''
 const isId=id=>typeof id==='string'&&/^[a-zA-Z0-9_-]{1,200}$/.test(id)
-class ProviderError extends Error {}
+class ProviderError extends Error {
+  constructor(message,status){super(message);this.status=status}
+}
 const badResponse=()=>new ProviderError('Provider returned an unexpected response. Check the connection.')
 const array=value=>{
   if(!Array.isArray(value))throw badResponse()
   return value
+}
+
+// Bound both declared and decoded bytes before parsing untrusted JSON.
+// GitHub milestone dates represent the target calendar day, even when
+// serialized as a UTC timestamp. Never move that day with the device zone.
+export function milestoneDay(value){
+ if(value==null||value==='')return ''
+ if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}(?:T|$)/.test(value)||!Number.isFinite(Date.parse(value)))return null
+ const day=value.slice(0,10)
+ return new Date(day).toISOString().slice(0,10)===day?day:null
+}
+
+export async function providerJson(res){
+  const limit=4*1024*1024
+  const tooLarge=()=>new ProviderError('Provider response too large for a preview.')
+  if(Number(res.headers?.get('content-length'))>limit){
+    await res.body?.cancel()
+    throw tooLarge()
+  }
+  if(!res.body)return res.json()
+  let size=0
+  const bounded=res.body.pipeThrough(new TransformStream({
+    transform(chunk,controller){
+      size+=chunk.byteLength
+      if(size>limit)throw tooLarge()
+      controller.enqueue(chunk)
+    }
+  }))
+  return new Response(bounded).json()
 }
 
 function calendarEntry(event,ms,local){
@@ -50,12 +81,15 @@ function calendarEntry(event,ms,local){
   }
   const a=read(event.start),b=read(event.end)
   if(!(a<b))return
-  const first=local(a),last=local(b)
-  let date=first.date,start='',end=''
+  let date,start='',end=''
   if(allDay){
-    if(ms?Date.parse(last.date)-Date.parse(date)!==DAY:+b-+a!==DAY)return
-    if(!ms)date=event.start.date
+    // An all-day event names a calendar date, not an instant in the student's zone.
+    date=ms?event.start.dateTime.slice(0,10):event.start.date
+    const until=ms?event.end.dateTime.slice(0,10):event.end.date
+    if(Date.parse(until)-Date.parse(date)!==DAY||new Date(until).toISOString().slice(0,10)!==until)return
   }else{
+    const first=local(a),last=local(b)
+    date=first.date
     if(date!==last.date)return
     start=first.time;end=last.time
     if(end<=start)return
@@ -68,17 +102,24 @@ function calendarEntry(event,ms,local){
 function coursework(course,item,local){
   if(!item?.title||!item.id||item.state&&item.state!=='PUBLISHED')return
   let date='',time=''
-  if(item.dueDate){
+  if(item.dueDate!=null){
     const {year,month,day}=item.dueDate
-    const {hours=0,minutes=0}=item.dueTime??{hours:23,minutes:59}
-    const due=new Date(Date.UTC(year,month-1,day,hours,minutes))
-    if(!Number.isFinite(+due)||due.getUTCDate()!==day||due.getUTCMonth()!==month-1)return
-    const deadline=local(due)
-    date=deadline.date;time=deadline.time
-  }
+    const due=new Date(Date.UTC(year,month-1,day))
+    if(due.getUTCFullYear()!==year||due.getUTCDate()!==day||due.getUTCMonth()+1!==month)return
+    date=due.toISOString().slice(0,10)
+    // Absent time is date-only. An empty protobuf TimeOfDay means UTC midnight.
+    if(item.dueTime!=null){
+      if(typeof item.dueTime!=='object'||Array.isArray(item.dueTime))return
+      const {hours=0,minutes=0}=item.dueTime
+      if(!Number.isInteger(hours)||hours<0||hours>23||!Number.isInteger(minutes)||minutes<0||minutes>59)return
+      due.setUTCHours(hours,minutes)
+      const deadline=local(due)
+      date=deadline.date;time=deadline.time
+    }
+  }else if(item.dueTime!=null)return
   // A deadline is a point in time, not a class. Do not invent a duration.
   return {title:item.title,category:'Academic',source:'Google Classroom · '+course.name,
-    tags:[trim(course.name,45)],date,dueTime:time,url:item.alternateLink,
+    courseCode:extractCourseCode(trim(course.name,160)),tags:[trim(course.name,45)],date,dueTime:time,url:item.alternateLink,
     detail:(time?'Due '+date+' at '+time+' (local time)\n':'')+(item.description||'')}
 }
 
@@ -99,6 +140,7 @@ export async function sync(kind,env,request=fetch,now=new Date()){
     if(providerId&&seen.has(providerId)){skipped++;return}
     const cleaned=prepareImport({
       ...record,providerId,title:trim(record.title,180),detail:trim(record.detail,3000),
+      courseCode:record.courseCode||extractCourseCode(trim(record.title,180)),
       date:record.date||'',start:record.start||'',end:record.end||'',
       source:trim(record.source,160),url:safeUrl(record.url),tags:record.tags||[]
     })
@@ -118,8 +160,8 @@ export async function sync(kind,env,request=fetch,now=new Date()){
         const wait=Number(res.headers?.get('retry-after'))
         throw new ProviderError('Provider rate limit reached. '+(wait>0&&Number.isSafeInteger(wait)?'Try again in '+wait+' seconds.':'Try again later.'))
       }
-      if(!res.ok)throw new ProviderError('Provider returned HTTP '+Number(res.status)+'. Check read permissions and credential expiry.')
-      const body=await res.json()
+      if(!res.ok)throw new ProviderError('Provider returned HTTP '+Number(res.status)+'. Check read permissions and credential expiry.',res.status)
+      const body=await providerJson(res)
       if(!body||typeof body!=='object')throw badResponse()
       if(body.ok===false)throw new ProviderError('Provider declined the request. Check channel access and read permissions.')
       if(/rel="next"/.test(res.headers?.get('link')||''))truncated=true
@@ -137,7 +179,7 @@ export async function sync(kind,env,request=fetch,now=new Date()){
     let pageToken
     for(let page=0;page<4;page++){
       const data=await api(base,pageToken?{...params,pageToken}:params)
-      rows.push(...array(data[key]??[]))
+      rows.push(...array(data[key]??[]).slice(0,limit+1-rows.length))
       if(data.incompleteSearch)truncated=true
       pageToken=data.nextPageToken
       if(!pageToken||rows.length>=limit)break
@@ -152,7 +194,7 @@ export async function sync(kind,env,request=fetch,now=new Date()){
     const rows=[]
     for(let page=0;page<4;page++){
       const data=await api(next,undefined,{Prefer:'IdType="ImmutableId", outlook.timezone="UTC"'})
-      rows.push(...array(data.value))
+      rows.push(...array(data.value).slice(0,limit+1-rows.length))
       if(rows.length>limit)truncated=true
       if(!data['@odata.nextLink'])break
       if(rows.length>=limit||page===3){truncated=true;break}
@@ -164,7 +206,17 @@ export async function sync(kind,env,request=fetch,now=new Date()){
   }
   async function chunks(list,size,op){
     const result=[]
-    for(let i=0;i<list.length;i+=size)result.push(...await Promise.all(list.slice(i,i+size).map(op)))
+    // A listed message or course can disappear before its detail request.
+    // Preserve list positions so results stay attached to the correct course.
+    const read=async item=>{
+      if(!isId(item?.id))return
+      try{return await op(item)}
+      catch(error){
+        if(!(error instanceof ProviderError)||![404,410].includes(error.status))throw error
+        truncated=true
+      }
+    }
+    for(let i=0;i<list.length;i+=size)result.push(...await Promise.all(list.slice(i,i+size).map(read)))
     return result
   }
 
@@ -184,12 +236,12 @@ export async function sync(kind,env,request=fetch,now=new Date()){
     const base='https://gmail.googleapis.com/gmail/v1/users/me/messages'
     const ids=await googleList(base,{q:'newer_than:3d {'+topics+'}',maxResults:12},'messages',12)
     const mail=await chunks(ids,4,x=>{
-      if(!isId(x?.id))throw badResponse()
       return api(base+'/'+x.id,{format:'metadata',metadataHeaders:'Subject',fields:'id,internalDate,snippet,payload(headers)'})
     })
     for(const item of mail){
-      if(!isId(item.id)){skipped++;continue}
-      const subject=item.payload?.headers?.find(h=>h.name?.toLowerCase()==='subject')?.value||'Campus email'
+      const headers=item?.payload?.headers??[]
+      if(!isId(item?.id)||!Array.isArray(headers)){skipped++;continue}
+      const subject=headers.find(h=>typeof h?.name==='string'&&h.name.toLowerCase()==='subject')?.value||'Campus email'
       emit(item.id,{...extract(subject+'\n'+(item.snippet||''),new Date(+item.internalDate||+now)),
         source:'Gmail',url:'https://mail.google.com/mail/u/0/#all/'+item.id})
     }
@@ -216,11 +268,12 @@ export async function sync(kind,env,request=fetch,now=new Date()){
     const base='https://classroom.googleapis.com/v1/courses'
     const courses=await googleList(base,{studentId:'me',courseStates:'ACTIVE',pageSize:10,fields:'nextPageToken,courses(id,name)'},'courses',10)
     const assignments=await chunks(courses,3,c=>{
-      if(!isId(c?.id)||!c.name)throw badResponse()
+      if(!trim(c.name,160))return
       return googleList(base+'/'+c.id+'/courseWork',{pageSize:20,orderBy:'updateTime desc',
         fields:'nextPageToken,courseWork(id,title,state,description,dueDate,dueTime,alternateLink)'},'courseWork',20)
     })
     assignments.forEach((list,i)=>{
+      if(!list){skipped++;return}
       const course=courses[i]
       for(const item of list)emit(course.id+':'+item?.id,coursework(course,item,local))
     })
@@ -243,7 +296,9 @@ export async function sync(kind,env,request=fetch,now=new Date()){
     for(const item of list.slice(0,50)){
       if(!item?.id||!item.html_url){skipped++;continue}
       const repo=item.repository?.full_name
-      emit(item.id,{source:'GitHub'+(repo?' · '+repo:''),category:'Academic',title:item.title,
+      const date=milestoneDay(item.milestone?.due_on)
+      if(date===null){skipped++;continue}
+      emit(item.id,{date,source:'GitHub'+(repo?' · '+repo:''),category:'Academic',title:item.title,
         detail:item.body_text||'',url:item.html_url,tags:[item.pull_request?'Pull request':'Issue']})
     }
   }

@@ -159,7 +159,8 @@ export class ActionRegistry {
       return { entry, args };
     });
   }
-  async execute(plan, confirm, invocationId) {
+  async execute(plan, confirm, invocationId, turnSignal) {
+    turnSignal?.throwIfAborted();
     // Confirm the immutable complete payload before any action begins.
     if (!await confirm(plan.map(({ entry, args }) => ({ action: entry.name, description: entry.description, origin: new URL(entry.base).origin, effect: entry.effect, arguments: cloneData(args) })))) return null;
     const receipts = [];
@@ -167,12 +168,14 @@ export class ActionRegistry {
       const { entry, args } = plan[i];
       const requestId = `${invocationId}:${i}`;
       const controller = new AbortController();
+      const signal = turnSignal ? AbortSignal.any([controller.signal, turnSignal]) : controller.signal;
       // Only the keys the action reads, which the caller put on the plan.
       const slyData = pickSlyData(plan[i].slyData, entry.slyData.reads);
       let timer;
       try {
+        signal.throwIfAborted();
         const returned = cloneData(await Promise.race([
-          Promise.resolve().then(() => entry.execute(cloneData(args), { requestId, signal: controller.signal, slyData: cloneData(slyData) })),
+          Promise.resolve().then(() => entry.execute(cloneData(args), { requestId, signal, slyData: cloneData(slyData) })),
           new Promise((_, reject) => { timer = setTimeout(() => { controller.abort(); reject(new Error("Action timed out; outcome unknown. Check the site before retrying.")); }, entry.timeoutMs); }),
         ]));
         // The result's sly_data goes on the receipt, apart from the result the model reads.
@@ -183,13 +186,18 @@ export class ActionRegistry {
           written = pickSlyData(written, entry.slyData.writes);
         }
         if (entry.outputSchema) validateData(entry.outputSchema, result, "result");
-        receipts.push({ action: entry.ref, requestId, status: "succeeded", result, ...(written ? { slyData: written } : {}) });
+        const status = result?.ok === false
+          ? (result.reason === "Cancelled" || result.status === "cancelled" ? "cancelled" : "failed")
+          : "succeeded";
+        receipts.push({ action: entry.ref, requestId, status, result, ...(written && status === "succeeded" ? { slyData: written } : {}) });
       } catch (error) {
         // The server may have committed before the connection failed. Never retry.
         receipts.push({ action: entry.ref, requestId, status: "unknown", error: String(error.message || error) });
+      } finally { clearTimeout(timer); }
+      if (receipts.at(-1).status !== "succeeded") {
         for (const { entry: rest } of plan.slice(i + 1)) receipts.push({ action: rest.ref, status: "not_started" });
         break;
-      } finally { clearTimeout(timer); }
+      }
     }
     return receipts;
   }

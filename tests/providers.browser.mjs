@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
-import {chromium} from 'playwright'
-const browser=await chromium.launch({executablePath:process.env.CHROME})
+import {launchBrowser} from './local-browser.mjs'
+const browser=await launchBrowser()
 try{
  for(const port of [8787,8788]){
   for(const google of [true,false]){
@@ -64,6 +64,11 @@ try{
    await page.waitForFunction(()=>window.__nsweb.engine.top.llm.baseUrl.includes('groq.com'))
    assert.equal(await page.evaluate(()=>window.originalDocument),true)
    assert.equal(await page.evaluate(()=>window.__nsweb.engine.history.length),0)
+   const selected=await page.evaluate(()=>localStorage.getItem('nsweb-byok-profiles-v1'))
+   await page.click('#ai-pill')
+   await page.selectOption('#ns-profile',{index:2})
+   await page.keyboard.press('Escape')
+   assert.ok(await page.evaluate(saved=>localStorage.getItem('nsweb-byok-profiles-v1')===saved,selected))
    hold=true
    const inflight=page.waitForRequest('**/chat/completions')
    const turn=page.evaluate(()=>window.__nsweb.engine.askFromWorkspace('Check open time'))

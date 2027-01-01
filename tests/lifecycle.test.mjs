@@ -53,3 +53,34 @@ test('live storage refresh preserves private links, clock preferences and stale 
   assert.ok(b.persist())
  }finally{delete globalThis.window;delete globalThis.document}
 })
+
+test('reset requires confirmation, protects newer tabs and erases old settings after reload',async()=>{
+ const data=new Map([['campusrelay-v2',JSON.stringify({revision:4,prefs:{estimates:{report:120},studyStart:'07:00',studyEnd:'17:00'}})]])
+ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)}})
+ const a=await import('../dist/board.js')
+ const b=await import('../dist/board.js?staleReset')
+ const {registerActions}=await import('../dist/site-actions.js')
+ const actions={}
+ registerActions({register:d=>actions[d.name]=d.execute})
+ a.setWorkspaceMode('exam_crunch','Private')
+ a.setWorkspaceMode('conflict_triage','Conflicting items')
+ a.loadDemoScenario()
+ const version=a.store.version
+ assert.equal(a.prefs.estimates.report,120)
+ const original=data.get('campusrelay-v3')
+ assert.ok(original)
+ assert.equal(b.resetWorkspace().ok,false)
+ globalThis.confirm=()=>false
+ assert.equal(actions.clear_or_reset_workspace({expectedVersion:version}).ok,false)
+ assert.equal(data.get('campusrelay-v3'),original)
+ globalThis.confirm=()=>true
+ assert.equal(actions.clear_or_reset_workspace({expectedVersion:version}).durable,true)
+ delete globalThis.confirm
+ assert.equal(a.priorMode,null)
+ assert.deepEqual(a.workspaceState,{mode:'default',reason:''})
+ assert.equal(data.has('campusrelay-v2'),false)
+ const fresh=await import('../dist/board.js?afterReset')
+ assert.deepEqual(fresh.store.entries,[])
+ assert.deepEqual(fresh.store.plan,[])
+ assert.deepEqual(fresh.prefs,{courses:[],interests:[],studyStart:'09:00',studyEnd:'20:00',estimates:{}})
+})

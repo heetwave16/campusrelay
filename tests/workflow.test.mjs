@@ -27,6 +27,8 @@ test('Sources → API → Slack → review → private inbox → update and rese
  assert.equal(store.entries.length,1);assert.equal(shared().length,0)
  const entry=store.entries[0]
  assert.ok(entry.providerId.startsWith('Slack:'))
+ assert.equal(entry.connector,'Slack')
+ assert.equal(entry.syncMode,'Local bridge')
  entry.shared=true
  await openSources();await click('sync','Slack')
  assert.match(nodes.inside.innerHTML,/0 new · 0 changed/)

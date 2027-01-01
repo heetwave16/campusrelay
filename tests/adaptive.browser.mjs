@@ -1,8 +1,8 @@
-import {chromium} from 'playwright'
+import {launchBrowser} from './local-browser.mjs'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 
-const browser=await chromium.launch({executablePath:process.env.CHROME})
+const browser=await launchBrowser()
 const url=(process.env.CAMPUS_TEST_URL||'http://127.0.0.1:8787/')+'#workspace/brief'
 try{
  const context=await browser.newContext({timezoneId:'Asia/Kolkata',viewport:{width:375,height:840},reducedMotion:'reduce'})
@@ -22,11 +22,14 @@ try{
  const snapshot=page=>page.evaluate(()=>JSON.parse(localStorage.getItem('campusrelay-v3')))
  async function add(page,raw){
   await page.fill('#quick-text',raw)
+  const estimate=page.locator('#quick-preview [data-field=effort]')
+  const value=await estimate.count()?await estimate.inputValue():''
   await page.click('#quick-review')
+  assert.equal(await page.inputValue('#edit [name=effort]'),value)
   await page.click('#edit button.solid')
   await page.waitForSelector('#edit',{state:'detached'})
  }
- await add(p,'CS 401 assignment due tomorrow at 4 PM')
+ await add(p,'CS 401 assignment due tomorrow at 4 PM, 45 minutes')
  await second.waitForSelector('.week-row.new')
  assert.equal((await snapshot(p)).entries[0].dueTime,'16:00')
  assert.match(await p.innerText('#adaptive-week'),/09:00–09:45/)
@@ -61,8 +64,28 @@ try{
  const text=await readFile(await (await download).path(),'utf8')
  assert.match(text,/DTSTART:20310423T110000/)
  assert.equal(text.match(/SUMMARY:Study/g)?.length,1)
+ assert.doesNotMatch(text,/X-CAMPUSRELAY-DEADLINE/)
+ const withDeadline=p.waitForEvent('download')
+ await p.click('#adaptive-week [data-do=exportWithDeadlines]')
+ const combined=await readFile(await (await withDeadline).path(),'utf8')
+ assert.match(combined,/DTSTART:20310424T160000/)
+ assert.equal(combined.match(/X-CAMPUSRELAY-DEADLINE:TRUE/g)?.length,1)
+ assert.equal(combined.match(/SUMMARY:Study/g)?.length,1)
+ if(process.env.CALENDAR_CAPTURE)await (await withDeadline).saveAs(process.env.CALENDAR_CAPTURE)
  await p.click('.week-row [data-relay^="complete:"]')
  assert.equal(await p.locator('.week-row').count(),0)
+ await add(p,'Chemistry lab today 11:00–12:07')
+ await add(p,'Chemistry assignment due today at 1:37 PM, 90 minutes')
+ await p.waitForSelector('.week-row.new')
+ assert.match(await p.innerText('#adaptive-week'),/90 min proposed/)
+ assert.match(await p.innerText('#adaptive-week'),/12:07–12:52/)
+ assert.match(await p.innerText('#adaptive-week'),/12:52–13:37/)
+ if(process.env.GAP_CAPTURE)await p.locator('#adaptive-week').screenshot({path:process.env.GAP_CAPTURE})
+ await p.click('[data-relay=approve-week]')
+ await p.reload()
+ await p.waitForSelector('.week-row.saved')
+ assert.equal(await p.locator('.week-row.saved').count(),2)
+ assert.equal(await p.locator('.week-row.blocked,.week-row.new,.week-row.move').count(),0)
  assert.deepEqual(errors,[])
  console.log('Adaptive week passed. Two live tabs, deadline, consent, private conflict, missed time, reload, export, completion.')
 }finally{await browser.close()}

@@ -4,6 +4,9 @@ import {protect,checkRequest} from '../dist/boundary.js'
 import {day,store,publicTags} from '../dist/board.js'
 import {shift} from '../dist/core.js'
 import {registerActions} from '../dist/site-actions.js'
+import {ActionRegistry} from '../dist/runtime/actions.js'
+import {dispatchToolCall} from '../dist/runtime/runner.js'
+import {registerActions as bridgeActions} from '../docs/bridge/bridge-actions.js'
 
 test('exact one-use peer consent precedes resolution and restricts the actual envelope',async()=>{
  const ref='https://board.example/opportunity_board'
@@ -61,4 +64,108 @@ test('single-time due notice blocks later sessions even after time review normal
  const date=shift(day,3)
  const due=await actions.parse_and_add_notice({rawText:'CS 402 assignment due '+date+' at 10:00 AM',shareWithAI:true})
  assert.equal((await actions.schedule_study_block({date,start:'09:30',deadlineId:due.entry.id})).ok,false)
+})
+
+function boardFixture({invoke,respond}={}){
+ const base='https://board.example',network='opportunity_board',ref=base+'/'+network
+ const language='Python',label='help wanted',requestText=language+' | '+label
+ const issue={title:'Fix docs',label,repository:'test/project',number:4,url:'https://github.com/test/project/issues/4',updatedAt:'2026-01-01T00:00:00.000Z'}
+ const actions=new ActionRegistry(),calls=[],shown=[],traces=[]
+ let action
+ bridgeActions({register:def=>{
+   action=actions.register({base,network},def,async(args,{slyData})=>{
+     calls.push({args,slyData})
+     return respond?respond(issue):{ok:true,records:[issue],language,label}
+   })
+ }})
+ const trace={start:()=>({}),end:(_,data)=>traces.push(data.status),note:()=>{}}
+ const ctx={actions,trace,network:{name:network},manifest:{actions:{agentTools:['search_board']}},baseOrigin:base,isTop:false}
+ const search=args=>dispatchToolCall(ctx,{kind:'website',ref:action},args)
+ const engine={actions,trace,slyData:{},askVisitor:fn=>fn(),requestConsent(){},resolveRemote:async()=>({
+   invoke:async()=>{
+     await invoke?.(search)
+     return {result:{text:'Invented result https://github.com/fake/project/issues/9',presentation:{components:[{}]}},slyData:{extra:true}}
+   }
+ })}
+ protect(engine,ref,async()=>'allow',value=>shown.push(value))
+ const authorize=async(direct=false)=>{
+   assert.equal(await engine.requestConsent({kind:'network',peerOrigin:'board.example',requestText,direct}),'allow')
+   return engine.resolveRemote(ref)
+ }
+ const ask=async()=> (await authorize()).invoke({user_message:{type:1,text:requestText}})
+ return {ask,authorize,search,calls,shown,traces,issue,expected:{args:{language,label},slyData:{}}}
+}
+
+test('only the approved filters reach the bridge, once, even for overlapping calls',async()=>{
+ const fixture=boardFixture({invoke:async search=>{
+   await assert.rejects(search({language:'Ruby'}),/Consent/)
+   await assert.rejects(search({label:'good first issue'}),/Consent/)
+   // Omitted optional fields must resolve to the consented language and label.
+   const first=search({})
+   await assert.rejects(search({}),/Consent/)
+   await first
+ }})
+ await assert.rejects(fixture.search({}),/Consent/)
+ const response=await fixture.ask()
+ await assert.rejects(fixture.search({}),/Consent/)
+ assert.deepEqual(fixture.calls,[fixture.expected])
+ assert.deepEqual(fixture.shown[0].records,[fixture.issue])
+ assert.deepEqual(response,{result:{text:JSON.stringify(fixture.shown[0])},slyData:{}})
+ assert.doesNotMatch(JSON.stringify(response),/fake|Invented/)
+})
+
+test('direct and agent searches share the same validated records, private metadata stays out',async()=>{
+ const f=boardFixture({invoke:search=>search({language:'Python',label:'help wanted'}),respond:issue=>({
+   ok:true,language:'Python',label:issue.label,records:[
+     {...issue,unrelated:'sentinel'},issue,{...issue,url:'https://github.com/../project/issues/4',repository:'../project'},
+     {...issue,url:'https://github.com/test/project/issues/11'}, {...issue,url:'https://example.org/test/project/issues/4'}
+   ]
+ })})
+ const direct=await f.authorize(true)
+ const result=await direct.search()
+ await assert.rejects(direct.search(),/consent/i)
+ await f.ask()
+ assert.deepEqual(f.shown,[result,result])
+ assert.deepEqual(f.calls,[f.expected,f.expected])
+ assert.equal(result.partial,true)
+ assert.deepEqual(result.records,[f.issue])
+ assert.deepEqual(f.traces,['ok','ok'])
+})
+
+test('a missing, failed or mismatched receipt cannot produce planning suggestions',async()=>{
+ for(const options of [
+   {},
+   {invoke:search=>search({}),respond:()=>({ok:false,error:'sentinel'})},
+   {invoke:search=>search({}),respond:issue=>({ok:true,language:'Rust',label:issue.label,records:[issue]})}
+ ]){
+   const f=boardFixture(options)
+   const result=await f.ask()
+   assert.equal(f.shown[0].ok,false)
+   assert.deepEqual(f.shown[0].records,[])
+   assert.doesNotMatch(result.result.text,/fake|sentinel|github\.com/)
+   if(f.calls.length)assert.deepEqual(f.traces,['failed'])
+ }
+})
+
+test('a peer interrupted after the read preserves verified results and closes its approval',async()=>{
+ const f=boardFixture({invoke:async search=>{
+   const row=await search({})
+   row.result.records[0].title='Changed after search'
+   throw Error('Final model call interrupted')
+ }})
+ await assert.rejects(f.ask(),/interrupted/)
+ assert.deepEqual(f.shown[0].records,[f.issue])
+ await assert.rejects(f.search({}),/Consent/)
+ assert.equal(f.calls.length,1)
+})
+
+test('workspace trace distinguishes transport uncertainty, refusal and unsaved changes',async()=>{
+ const seen=[]
+ const engine={actions:{execute:async(_,rows)=>rows},requestConsent(){},resolveRemote(){},
+   trace:{start:()=>({}),end:(_,data)=>seen.push(data.status)}}
+ protect(engine,'')
+ for(const rows of [null,[{status:'unknown'}],[{status:'cancelled'}],[{status:'succeeded',result:{ok:false}}],
+   [{status:'succeeded',result:{ok:true,durable:false}}],[{status:'succeeded',result:{ok:true}}]])
+   await engine.actions.execute([{entry:{name:'save_to_plan'}}],rows)
+ assert.deepEqual(seen,['declined','unknown','declined','failed','failed','ok'])
 })

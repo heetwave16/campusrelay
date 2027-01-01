@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {sync,connectorRequirements} from '../connectors.mjs'
-import {iso,clock,validateEntry} from '../dist/core.js'
+import {iso,clock,validateEntry,courseList} from '../dist/core.js'
 const env={GOOGLE_ACCESS_TOKEN:'google',SLACK_TOKEN:'slack',SLACK_CHANNEL:'C123',GITHUB_TOKEN:'github',MICROSOFT_ACCESS_TOKEN:'ms'}
 const now=new Date('2026-12-26T09:00:00Z')
 const response=(body,headers={})=>({ok:true,status:200,json:async()=>body,headers:new Headers(headers)})
@@ -120,4 +120,86 @@ test('USER_TIMEZONE handles serverless calendars, Classroom deadlines and receiv
 })
 test('invalid USER_TIMEZONE stops before sending credentials',async()=>{
   for(const zone of ['Invalid/Identifier','+04:00'])await assert.rejects(sync('Drive',{...env,USER_TIMEZONE:zone},()=>assert.fail()),/USER_TIMEZONE/)
+})
+test('Classroom keeps date-only assignments distinct from midnight and rejects rolled-over deadlines',async()=>{
+  const dueDate={year:2026,month:12,day:31}
+  const {out,skipped}=await sync('Classroom',{...env,USER_TIMEZONE:'Asia/Kolkata'},async url=>response(
+    url.pathname.endsWith('/courses')?{courses:[{id:'c',name:'Systems'}]}:{courseWork:[
+      {id:'d',title:'Date only',dueDate},
+      {id:'m',title:'Midnight',dueDate,dueTime:{}},
+      {id:'t',title:'Bad minutes',dueDate,dueTime:{minutes:61}},
+      {id:'h',title:'Bad hour',dueDate,dueTime:{hours:1.5}},
+      {id:'b',title:'Bad date',dueDate:{year:2026,month:2,day:30}},
+      {id:'o',title:'No date',dueTime:{hours:20}}
+    ]}),now)
+  assert.deepEqual(out.map(x=>[x.title,x.date,x.dueTime]),[
+    ['Date only','2026-12-31',''],['Midnight','2026-12-31','05:30']
+  ])
+  assert.equal(skipped,4)
+})
+test('Outlook all-day events retain the provider date west of UTC while timed events shift',async()=>{
+  const day=date=>({dateTime:date+'T00:00:00.0000000',timeZone:'UTC'})
+  const allDay={id:'a',subject:'Holiday',isAllDay:true,start:day('2026-12-29'),end:day('2026-12-30')}
+  const {out,skipped}=await sync('OutlookCalendar',{...env,USER_TIMEZONE:'America/Los_Angeles'},async()=>response({value:[
+    allDay,{...allDay,id:'b',isAllDay:false,end:{dateTime:'2026-12-29T01:00:00Z'}},
+    {...allDay,id:'c',start:day('2027-02-29'),end:day('2027-03-02')}
+  ]}),now)
+  assert.deepEqual(out.map(x=>[x.date,x.start,x.end]),[['2026-12-29','',''],['2026-12-28','16:00','17:00']])
+  assert.equal(skipped,1)
+})
+test('Gmail keeps surviving messages when a listed message vanishes and still surfaces permission failures',async()=>{
+  const request=status=>async url=>{
+    if(url.pathname.endsWith('/messages'))return response({messages:[{id:'gone'},{id:'kept'}]})
+    if(url.pathname.endsWith('/gone'))return {ok:false,status}
+    return response({id:'kept',snippet:'Workshop tomorrow',internalDate:String(+now)})
+  }
+  const {out,skipped,truncated}=await sync('Gmail',env,request(404),now)
+  assert.deepEqual(out.map(x=>x.providerId),['Gmail:kept'])
+  assert.equal(skipped,1)
+  assert.equal(truncated,true)
+  for(const status of [401,403,429,500])await assert.rejects(sync('Gmail',env,request(status),now),/HTTP|rate limit/)
+  await assert.rejects(sync('Gmail',env,async()=>({ok:false,status:404}),now),/HTTP 404/)
+})
+test('Classroom can recover from a removed course without misattributing remaining assignments',async()=>{
+  const {out,skipped,truncated}=await sync('Classroom',env,async url=>{
+    if(url.pathname.endsWith('/courses'))return response({courses:[
+      {id:'gone',name:'Dropped'},{id:'../invalid',name:'Bad'},{id:'two',name:'Math'}
+    ]})
+    if(url.pathname.endsWith('/gone/courseWork'))return {ok:false,status:410}
+    assert.ok(url.pathname.endsWith('/two/courseWork'))
+    return response({courseWork:[{id:'work',title:'Quiz'}]})
+  },now)
+  assert.deepEqual(out.map(x=>[x.providerId,x.source]),[['Classroom:two:work','Google Classroom · Math']])
+  assert.equal(skipped,2)
+  assert.equal(truncated,true)
+})
+test('Classroom work and calendar events join the same course across code formats',async()=>{
+  const work=await run('Classroom',url=>url.pathname.endsWith('/courses')?
+    {courses:[{id:'course',name:'CS-201 Algorithms'}]}:{courseWork:[{id:'work',title:'Exercise'}]})
+  const calendar=await run('Calendar',()=>({items:[
+    {id:'event',summary:'CS201 Lecture',start:{date:'2026-12-26'},end:{date:'2026-12-27'}}
+  ]}))
+  assert.equal(work.out[0].courseCode,'CS 201')
+  assert.equal(calendar.out[0].courseCode,'CS 201')
+  const course=courseList([...work.out,...calendar.out]).find(x=>x.name==='CS 201')
+  assert.deepEqual(course.items.map(x=>x.title),['CS201 Lecture','Exercise'])
+})
+test('provider response sizes are bounded with or without a content length',async()=>{
+  const ok=await sync('Drive',env,async()=>Response.json({files:[]}),now)
+  assert.deepEqual(ok.out,[])
+  const huge=' '.repeat(4*1024*1024)
+  for(const response of [new Response('{}',{headers:{'content-length':huge.length+1}}),new Response(huge+'{}')]){
+    await assert.rejects(sync('Drive',env,async()=>response,now),/too large/)
+  }
+})
+test('signed-in and public GitHub imports agree on issue identity and milestone day across time zones',async()=>{
+ const {githubFeed,providerIdentity}=await import('../dist/intake.js')
+ const issue={id:10,title:'Report',html_url:'https://github.com/org/repo/issues/2',milestone:{due_on:'2027-01-03T00:00:00Z'}}
+ const assigned=await run('GitHub',()=>[issue])
+ const repo=await githubFeed('org/repo','',async url=>Response.json(url.includes('milestones')?[]:[issue]))
+ assert.equal(assigned.out[0].date,'2027-01-03')
+ assert.equal(repo.out[0].date,assigned.out[0].date)
+ assert.equal(providerIdentity(repo.out[0].providerId),assigned.out[0].providerId)
+ assert.equal(providerIdentity('GitHub:Pull request:10'),assigned.out[0].providerId)
+ assert.notEqual(providerIdentity('GitHub:Milestone:10'),assigned.out[0].providerId)
 })

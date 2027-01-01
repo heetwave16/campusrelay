@@ -1,12 +1,12 @@
 const status = document.getElementById('assistant-status')
 function retry() {
   const button = document.createElement('button')
-  button.textContent = 'Retry'
+  button.textContent = 'Reload to retry'
   button.onclick = () => {
     button.disabled=true
-    import('./site.js?retry='+Date.now()).catch(retry)
+    location.reload()
   }
-  status.replaceChildren('Agent startup interrupted. ', button)
+  status.replaceChildren('Agents unavailable. Save your edits before reloading. ', button)
 }
 const timer = setTimeout(retry, 12000)
 import('./site.js').catch(retry).finally(() => clearTimeout(timer))

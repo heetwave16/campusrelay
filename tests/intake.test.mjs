@@ -42,3 +42,30 @@ test('receipt chain rejects one extra byte and stale writes are inert',async()=>
   assert.equal((await actions[name].execute({expectedVersion:store.version+1})).ok,false)
  }
 })
+
+test('calendar response limit counts streamed bytes even without a length',async()=>{
+ const {readCalendarResponse}=await import('../dist/intake.js')
+ const feed='BEGIN:VCALENDAR\nSUMMARY:Étude\nEND:VCALENDAR'
+ assert.equal(await readCalendarResponse(new Response(feed)),feed)
+ await assert.rejects(readCalendarResponse(new Response(feed,{headers:{'content-length':'2000001'}})),/2 MB/)
+ let cancelled=false
+ const stream=new ReadableStream({pull(c){c.enqueue(new Uint8Array(700000))},cancel(){cancelled=true}})
+ await assert.rejects(readCalendarResponse(new Response(stream)),/2 MB/)
+ assert.equal(cancelled,true)
+})
+test('GitHub recovers available records when one resource fails and reports the missing source',async()=>{
+ const ok=Response.json([{title:'Course',id:4,due_on:'2027-01-03T00:00:00Z'}])
+ const feed=await githubFeed('foo/bar','',async url=>url.includes('milestones')?ok:new Response('',{status:403}))
+ assert.equal(feed.out.length,1)
+ assert.equal(feed.out[0].date,'2027-01-03')
+ assert.match(feed.warning,/issues.*403/i)
+ await assert.rejects(githubFeed('foo/bar','',async()=>new Response('',{status:429})),/429/)
+})
+test('GitHub rejects malformed and oversized responses and preserves valid rows in a mixed page',async()=>{
+ const feed=await githubFeed('foo','',async()=>Response.json({items:[null,{id:5,title:'Valid'},{title:'Missing ID'}],incomplete_results:true}))
+ assert.equal(feed.out.length,1)
+ assert.equal(feed.skipped,2)
+ assert.equal(feed.truncated,true)
+ await assert.rejects(githubFeed('foo','',async()=>Response.json({items:[]},{headers:{'Content-Length':'4900000'}})),/large/i)
+ await assert.rejects(githubFeed('foo','',async()=>Response.json({items:{}})),/response/i)
+})

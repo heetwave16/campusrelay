@@ -1,9 +1,10 @@
+import {hasDuration,estimate} from './notice.js'
 import {cutoffFor} from './adaptive.js'
 import {mountSpace,isStudy} from './space.js'
 import {nextMinute,iso} from './core.js'
-import {browserFeed,readExport} from './intake.js'
-import {store,prefs,persist,visible,day,workspaceState,priorMode,undoWorkspaceMode,setWorkspaceMode,loadDemoScenario} from './board.js'
-import {courseList,prepareImport,calendarText,extractNotice,validateEntry,cleanEntry,slots,shift,personalBrief,parseCalendar,parseEml,minutes,clock,safeUrl,findStudySlots} from './core.js'
+import {browserFeed,readExport,readCalendarResponse,providerIdentity} from './intake.js'
+import {store,prefs,persist,resetWorkspace,exportWorkspace,reviewWorkspace,applyWorkspace,backupLimit,visible,day,workspaceState,priorMode,undoWorkspaceMode,setWorkspaceMode,loadDemoScenario} from './board.js'
+import {courseList,prepareImport,calendarText,calendarItems,extractNotice,validateEntry,cleanEntry,slots,shift,personalBrief,parseCalendar,parseEml,minutes,clock,safeUrl,findStudySlots} from './core.js'
 import {CATEGORIES} from './data.js'
 import {peerURL} from './peer-config.js'
 import {McpClient} from './runtime/mcp.js'
@@ -18,13 +19,13 @@ const link=(url,label)=>safeUrl(url)?'<a class="line" rel="noopener noreferrer" 
 const get=id=>store.entries.find(e=>e.id===id)
 const activePeerURL=()=>(typeof globalThis!=='undefined'&&globalThis.__campusLinks?.opportunity_board)||peerURL||''
 const pages=['Daily brief','Inbox','My plan','Opportunities','Resources','Ask agents','Sources','Courses']
-let space
+let space,workspaceReview
 let subject='',page=(()=>{try{const p=Number(sessionStorage.getItem('campusrelay-page'));return Number.isInteger(p)&&p>=0&&p<=7?p:0}catch{return 0}})(),date=day,filter='All',q='',toastTimer,batch=[],draft=null
 const saveTabPage=()=>{try{sessionStorage.setItem('campusrelay-page',String(page))}catch{}}
 let mcpServerTools=[]
 const modal=$('modal')
 modal.addEventListener?.('close',()=>{
- if(!modal.open){batch=[];draft=null;$('inside').innerHTML='';$('modal-title').textContent=''}
+ if(!modal.open){batch=[];draft=null;workspaceReview=null;$('inside').innerHTML='';$('modal-title').textContent=''}
 })
 if(typeof globalThis!=='undefined'){
  globalThis.__campusUi={
@@ -265,8 +266,8 @@ const providers=[
 ]
 const providerNames={Gmail:'Gmail',Calendar:'Google Calendar',Classroom:'Google Classroom',Drive:'Google Drive',Slack:'Slack',Outlook:'Outlook',OutlookCalendar:'Outlook Calendar',GitHub:'GitHub'}
 let providerState=[],syncing='',statusSerial=0
-const localService=()=>typeof location!=='undefined'&&(['127.0.0.1','localhost'].includes(location.hostname))
-let currentBatch=null
+const localService=()=>typeof location!=='undefined'&&location.protocol==='http:'&&(['127.0.0.1','localhost'].includes(location.hostname))
+let currentBatch=null,reviewVersion
 function openSource(id){
  const calendar=id.endsWith('Calendar'),git=id==='GitHub',slack=id==='Slack'
  const hint=calendar?'Calendar feed URL or .ics file':git?'Public username or owner/repo':slack?'Channel ID for live API · JSON export or webhook payload for offline replay':id==='Classroom'?'JSON or CSV gradebook':id==='Drive'?'Syllabus .txt or .md':'Email thread, .eml or .mbox'
@@ -293,19 +294,22 @@ async function nativeReview(id,live){
   if(!live&&file?.size>2000000)throw Error('File exceeds 2 MB')
   const result=live?await browserFeed(id,target,token):await readExport(id,file?await file.text():$('nativeText').value,file?.name)
   if(!modal.open||status!==$('nativeStatus'))return
-  review(result.out,result.skipped,result.truncated,true)
+  review(result.out,result.skipped,result.truncated,true,result.warning,result.cancellations)
   currentBatch={id,mode:live?'Live API':'Local file',calendar:id.endsWith('Calendar')}
  }catch(err){
   status.textContent=err instanceof SyntaxError?'Invalid JSON. Check your export.':err instanceof TypeError||/reach|network|fetch/i.test(err.message)?'Browser access blocked or offline. Download an export and use local import, or use the local bridge.':err.message
  }
 }
 
+const sourcePath=path=>localService()?'/'+path:'/api/source?route='+path
 function sourceGrid(waiting=false){
  return providers.map(([id,description])=>{
  const state=providerState.find(x=>x.id===id)
  const count=store.entries.filter(e=>e.connector===id).length
- const action=(waiting?'<small>Checking…</small>':state?.configured?btn('sync',syncing===id?'Fetching…':'Fetch',id,'soft'):state?.oauth?'<a class="line" href="/auth/'+id+'">Connect</a>':'')
- return '<article class="source"><div class="between"><span class="badgeIcon">'+icon(id.includes('Calendar')?2:id==='Slack'?16:id==='Classroom'?7:id==='Drive'?4:id==='GitHub'?17:15)+'</span>'+btn('native','Open',id,'solid')+'</div><h3>'+esc(state?.label||providerNames[id])+'</h3><small>'+description+'</small><p class="connection '+(state?.configured?'ready':'')+'">'+(count?(store.entries.findLast(e=>e.connector===id).syncMode+' · '+count+' items'):state?.configured?'Configured · local bridge':'File or live API')+'</p>'+(localService()?'<details><summary>Local CLI Loopback Server</summary>'+action+(state?.configured&&id==='Slack'?'<input id="slackChannel" autocomplete="off" placeholder="Channel ID" maxlength="32" aria-label="Slack channel ID">':'')+(state?.configured&&state.oauth?btn('disconnect','Disconnect',id,'jump'):'')+'</details>':'')+'</article>'
+ const action=waiting?'<small>Checking…</small>':state?.configured?btn('sync',syncing===id?'Fetching…':'Fetch',id,'solid'):state?.oauth?'<a class="solid" href="'+sourcePath('auth/'+id)+'" aria-label="Connect '+esc(providerNames[id])+'">Connect</a>':''
+ const channel=state?.configured&&id==='Slack'?'<input id="slackChannel" autocomplete="off" placeholder="Channel ID" maxlength="32" aria-label="Slack channel ID">':''
+ const label=state?.configured?(state.oauth?'Connected':'Configured locally'):state?.oauth?'Ready to connect':'No account connected'
+ return '<article class="source"><div class="between"><span class="badgeIcon">'+icon(id.includes('Calendar')?2:id==='Slack'?16:id==='Classroom'?7:id==='Drive'?4:id==='GitHub'?17:15)+'</span>'+action+'</div><h3>'+esc(providerNames[id])+'</h3><small>'+description+'</small><p class="connection '+(state?.configured?'ready':'')+'">'+label+(count?' · '+count+' imported':'')+'</p>'+channel+btn('native',action?'Import options':'Open',id,action?'jump':'solid')+(state?.configured&&state.oauth?btn('disconnect','Disconnect',id,'jump'):'')+'</article>'
  }).join('')
 }
 async function checkSources(){
@@ -314,17 +318,17 @@ async function checkSources(){
  providerState=[]
  el.innerHTML=sourceGrid(true)
  try{
- if(!localService()){status.textContent='Open a source to import a file or use a temporary token.';el.innerHTML=sourceGrid();return}
- const response=await fetch('/sync/status',{headers:{'X-CampusRelay':'review'},signal:AbortSignal.timeout(4500)})
+ if(!localService()&&location.protocol!=='https:'){status.textContent='Open a source to import a file or use a temporary token.';el.innerHTML=sourceGrid();return}
+ const response=await fetch(sourcePath('sync/status'),{headers:{'X-CampusRelay':'review'},signal:AbortSignal.timeout(4500)})
  if(!response.ok)throw Error()
  const result=await response.json()
  if(!Array.isArray(result.providers))throw Error()
  if(serial!==statusSerial)return
  providerState=result.providers
- status.textContent='Optional local bridge detected. Select Fetch to review records (nothing imports automatically).'
+ status.textContent=providerState.some(p=>p.oauth||p.configured)?'Connect an account, then select Fetch to review records before importing.':'Account sign-in is not configured. Open a source for import options.'
  }catch{
  if(serial!==statusSerial)return
- status.textContent='Static HTTPS mode active — zero server credentials needed. Use the browser-native & MCP sources above, or run the optional local bridge (`node server.mjs`) for OAuth sync.'
+ status.textContent='Account sign-in is unavailable. Open a source for import options.'
  }
  el.innerHTML=sourceGrid()
 }
@@ -338,12 +342,13 @@ function sourcesPage(){
   ? `<div class="mcpToolsList"><small>Discovered MCP tools: ${mcpServerTools.map(t=>esc(t.name)).join(', ')}</small></div>`
   : ''
  return '<div class="columns">'+
+  '<div id="cloud-account" hidden></div>'+
   panel('Local imports','<p>Import .ics calendars, Slack JSON exports, .eml emails, or paste notices directly in your browser. Files under 2 MB are parsed locally with review before saving.</p><div class="foot">'+btn('file','Choose .ics / .json / .eml','','soft')+'<input hidden type="file" id="file" accept=".ics,.json,.eml,.txt">'+btn('import','Paste a message')+'</div><div class="sourceInlineForm"><input id="icsUrl" type="url" placeholder="https://calendar.example/schedule.ics" aria-label="Public .ics calendar URL">'+btn('fetchIcsUrl','Sync .ics URL','','line')+'</div>')+
   panel('Connect Custom MCP Server','<p>Fetch open public GitHub repository issues (no token required) or connect an approved CORS-enabled third-party MCP server after consent.</p><div class="sourceInlineForm"><input id="ghRepo" placeholder="GitHub username or owner/repo" aria-label="Public GitHub repository">'+btn('fetchGitHubRepo','Sync GitHub issues','','soft')+'</div><div class="sourceInlineForm"><input id="mcpUrl" type="url" placeholder="https://tools.example/mcp" aria-label="Third-party MCP server URL">'+btn('connectMcp','Connect MCP (asks consent)','','line')+'</div>'+mcpResultHtml)+
  '</div>'+
  '<div class="columns">'+
-  panel('Demo & data export','<p>Load seven synthetic notices dated relative to today, or export your local notices and .ics calendar.</p><div class="foot">'+btn('loadDemo','Load Demo Scenario','','soft')+btn('backup','Download notices')+btn('export','Export calendar')+'</div>')+
-  panel('Connect your accounts','<p role="status" id="syncStatus">Checking optional local bridge…</p><details><summary>Local CLI Loopback Server</summary><p>Optional OAuth sync runs on your computer. Run npm start in the repository, then open http://127.0.0.1:8787. Use Open below for browser imports.</p></details><div id="providerGrid" class="providerGrid"></div>',btn('refresh','Refresh'))+
+  panel('Demo & data export','<p>Load seven synthetic notices dated relative to today, or save a complete backup including private notices, completion history and study preferences. Keep this unencrypted file private. Restore into an empty workspace.</p><div class="foot">'+btn('loadDemo','Load Demo Scenario','','soft')+btn('workspaceBackup','Back up workspace')+btn('workspaceFile','Restore backup')+'<input hidden type="file" id="workspace-file" accept=".json">'+btn('backup','Download notices')+btn('export','Export calendar')+btn('exportWithDeadlines','Export with linked deadlines')+'</div>')+
+  panel('Connect your accounts','<p role="status" id="syncStatus">Checking account connections…</p><div id="providerGrid" class="providerGrid"></div>',btn('refresh','Refresh'))+
  '</div>'
 }
 function render(){
@@ -415,8 +420,26 @@ function render(){
  $('screen').innerHTML=body
  space?.paint(page,date)
  animateView()
- if(page===6)checkSources()
+ if(page===6){
+  checkSources()
+  if(typeof document.createElement==='function'&&location.protocol!=='file:'){
+   const target=$('cloud-account')
+   import('./cloud.js').then(m=>m.mountCloud(target)).catch(()=>{if(target?.isConnected)target.textContent='Cloud connection unavailable.'})
+  }
+ }
  if(page===7)$('courseAdd').onsubmit=ev=>{ev.preventDefault();let name=new FormData(ev.target).get('course').trim();if(!name)return;subject=name;prefs.courses=[...new Set([...(prefs.courses||[]),name])];change()}
+ if(page===6)$('workspace-file').onchange=async event=>{
+  const file=event.target.files[0]
+  event.target.value=''
+  if(!file)return
+  if(file.size>backupLimit)return toast('Choose a workspace backup under 8 MiB.')
+  try{
+   const preview=reviewWorkspace(await file.text())
+   if(page!==6||modal.open)return
+   workspaceReview=preview
+   show('Restore workspace?', '<p>'+plural(preview.records,'record')+' · '+preview.scheduled+' in My plan · '+preview.completed+' completed</p><p>Restores study hours, estimates, interests and courses. All notices become private. Account and AI settings stay unchanged.</p><div class="foot">'+btn('close','Cancel')+btn('workspaceRestore','Restore privately','','solid')+'</div>')
+  }catch{toast('Invalid workspace backup. Use Local imports for notice exports.')}
+ }
  if(page===1)$('query').oninput=e=>{q=e.target.value;$('listing').innerHTML=inbox()}
  if(page===6||(page===0&&!list.length))$('file').onchange=async e=>{
  const f=e.target.files[0]
@@ -426,7 +449,7 @@ function render(){
  if(f.size>2e6)throw Error()
  const text=await f.text()
  if(/\.ics$/i.test(f.name)){
- const result=parseCalendar(text);review(result.out,result.skipped)
+ const result=parseCalendar(text);review(result.out,result.skipped,false,false,undefined,result.cancellations)
  }else if(/\.eml$/i.test(f.name)){
  const result=parseEml(text);review(result.out,result.skipped)
  }else{
@@ -442,34 +465,56 @@ function edit(e={},isEdit=false){
  draft=isEdit?e.id:null
  const versionAtOpen=store.version
  const field=(name,label,type='text')=>'<label>'+label+'<input name="'+name+'" type="'+type+'" value="'+esc(e[name])+'"></label>'
- show(isEdit?'Edit notice':'Add a notice','<form id="edit">'+(!isEdit?'<label>Paste a message<textarea id="raw" rows="3" maxlength="3000" placeholder="Paste a notice from your class, club or department"></textarea></label>'+btn('extract','Extract details','','soft')+'<small>Review relative dates and supply missing end times.</small>':'')+field('title','Title')+'<label>Category<select name="category">'+CATEGORIES.map(c=>'<option '+(c===e.category?'selected':'')+'>'+c+'</option>').join('')+'</select></label>'+field('source','Source')+field('url','Source link','url')+field('date','Date','date')+field('dueTime','Academic deadline time (optional)','time')+'<div class="group">'+field('start','Start','time')+field('end','End','time')+'</div>'+field('room','Room / location (optional)')+field('courseCode','Course code (optional)')+'<label>Details<textarea name="detail" rows="3">'+esc(e.detail)+'</textarea></label>'+field('tags','Tags, comma separated')+'<label><input type="checkbox" name="shared" '+(e.shared?'checked':'')+'> Allow my AI provider to read this record</label><label><input type="checkbox" name="planned" '+(store.plan.includes(e.id)||e.planned?'checked':'')+'> Include in my plan</label><p id="error" role="alert"></p><button class="solid">Save notice</button></form>')
- $('edit').onsubmit=ev=>{ev.preventDefault();if(versionAtOpen!==store.version){$('error').textContent='Workspace changed. Close and review again.';return}let obj=Object.fromEntries(new FormData(ev.target));obj.tags=obj.tags.split(',').map(x=>x.trim()).filter(Boolean);if(obj.courseCode&&!obj.tags.includes(obj.courseCode))obj.tags.push(obj.courseCode);let err=validateEntry(obj)||(obj.planned&&!obj.date?'Choose a date for your plan.':'');if(err){$('error').textContent=err;return}
- let rec=draft?get(draft):store.add(obj).entry;if(!rec){$('error').textContent='Unable to store this notice. Check your browser permissions and try again.';return}if(draft&&rec.studyFor&&(obj.shared||obj.start!==rec.start||obj.end!==rec.end||obj.category!=='Schedule'||!obj.tags.includes('Study block')))delete rec.studyFor;Object.assign(rec,cleanEntry(obj,rec.id),{shared:!!obj.shared,added:rec.added||Date.now()});if(obj.planned)store.save(rec.id,store.version);else store.remove(rec.id);modal.close();document.dispatchEvent(new Event('campussaved'));change();toast('Saved to inbox')}
+ show(isEdit?'Edit notice':'Add a notice','<form id="edit">'+(!isEdit?'<label>Paste a message<textarea id="raw" rows="3" maxlength="3000" placeholder="Paste a notice from your class, club or department"></textarea></label>'+btn('extract','Extract details','','soft')+'<small>Review relative dates and supply missing end times.</small>':'')+field('title','Title')+'<label>Category<select name="category">'+CATEGORIES.map(c=>'<option '+(c===e.category?'selected':'')+'>'+c+'</option>').join('')+'</select></label>'+field('source','Source')+field('url','Source link','url')+field('date','Date','date')+field('dueTime','Academic deadline time (optional)','time')+
+ '<label>Academic work in minutes (optional)<input type="number" name="effort" min="1" max="1800" step="1" value="'+esc(e.category==='Academic'?e.effort:'')+'"></label>'+'<div class="group">'+field('start','Start','time')+field('end','End','time')+'</div>'+field('room','Room / location (optional)')+field('courseCode','Course code (optional)')+'<label>Details<textarea name="detail" rows="3">'+esc(e.detail)+'</textarea></label>'+field('tags','Tags, comma separated')+'<label><input type="checkbox" name="shared" '+(e.shared?'checked':'')+'> Allow my AI provider to read this record</label><label><input type="checkbox" name="planned" '+(store.plan.includes(e.id)||e.planned?'checked':'')+'> Include in my plan</label><p id="error" role="alert"></p><button class="solid">Save notice</button></form>')
+ $('edit').onsubmit=ev=>{ev.preventDefault();if(versionAtOpen!==store.version){$('error').textContent='Workspace changed. Close and review again.';return}let obj=Object.fromEntries(new FormData(ev.target));
+ if(obj.category==='Academic'&&obj.effort){
+  obj.effort=Number(obj.effort)
+  if(obj.effort===e.effort){obj.steps=e.steps;obj.priority=e.priority}
+ }else delete obj.effort
+ obj.tags=obj.tags.split(',').map(x=>x.trim()).filter(Boolean);if(obj.courseCode&&!obj.tags.includes(obj.courseCode))obj.tags.push(obj.courseCode);let err=validateEntry(obj)||(obj.planned&&!obj.date?'Choose a date for your plan.':'');if(err){$('error').textContent=err;return}
+ let rec=draft?get(draft):store.add(obj).entry;if(!rec){$('error').textContent='Unable to store this notice. Check your browser permissions and try again.';return}if(draft&&rec.studyFor&&(obj.shared&&!rec.shared||obj.start!==rec.start||obj.end!==rec.end))delete rec.studyFor
+ if(!obj.effort){delete rec.effort;delete rec.steps;delete rec.priority}
+ Object.assign(rec,cleanEntry(obj,rec.id),{shared:!!obj.shared,added:rec.added||Date.now()});if(obj.planned)store.save(rec.id,store.version);else store.remove(rec.id);modal.close();document.dispatchEvent(new Event('campussaved'));change();toast('Saved to inbox')}
 }
-function review(list,skipped=0,truncated=false,live=false){
+function review(list,skipped=0,truncated=false,live=false,warning='',cancellations=[]){
+ reviewVersion=store.version
  currentBatch=null
  const fingerprint=e=>JSON.stringify([e.title,e.date,e.start,e.end,e.dueTime,e.source])
  const seen=new Set(store.entries.map(fingerprint)),ids=new Set()
+ const existing=new Map(store.entries.filter(e=>e.providerId).map(e=>[providerIdentity(e.providerId),e]))
  batch=[]
  for(let item of list){
  try{
  const r=prepareImport(item)
  if(validateEntry(r)||batch.length>=200){skipped++;continue}
- const record=cleanEntry(r,'')
+ const record=cleanEntry({...r,connector:undefined},'')
  if(!live&&!record.providerId?.startsWith('ical:'))delete record.providerId
  const key=fingerprint(record)
  let previous
  if(record.providerId){
- previous=store.entries.find(x=>x.providerId===record.providerId)
- if(ids.has(record.providerId)||previous&&JSON.stringify(cleanEntry({...previous,connector:undefined},''))===JSON.stringify(record)){skipped++;continue}
- ids.add(record.providerId)
+ const identity=providerIdentity(record.providerId)
+ previous=existing.get(identity)
+ if(previous)record.providerId=previous.providerId
+ if(ids.has(identity)||previous&&JSON.stringify(cleanEntry({...previous,connector:undefined},''))===JSON.stringify(record)){skipped++;continue}
+ ids.add(identity)
  }else if(seen.has(key)){skipped++;continue}
  seen.add(key);batch.push({record,previous,warning:r.warning})
  }catch{skipped++}
  }
+ // A missing row never implies cancellation. Only explicit series exceptions
+ // can offer to release a slot, and every change starts unchecked.
+ for(const id of new Set(cancellations)){
+  const previous=existing.get(id)
+  if(!id.startsWith('ical:')||!previous?.date||previous.category!=='Schedule'||previous.done||ids.has(id))continue
+  if(batch.length>=200){skipped++;continue}
+  const record={...previous,date:'',start:'',end:'',dueTime:'',
+   title:('Cancelled · '+previous.title).slice(0,180)}
+  batch.push({previous,record,warning:'Remove '+previous.date+' '+previous.start+' from My plan and keep an undated private inbox copy.'})
+ }
  const updates=batch.filter(x=>x.previous).length
  const info=e=>esc([e.source,e.date,e.start||e.dueTime,e.end].filter(Boolean).join(' · '))
- show('Review imports','<p>'+ (batch.length-updates)+' new · '+updates+' changed · '+skipped+' skipped or unchanged. '+(truncated?'The provider returned a limited set. ':'')+'Imported items are private.</p>'+(updates?'<p>Check each update to replace the saved details, including local edits. AI access will reset to private.</p>':'')+
+ show('Review imports','<p>'+ (batch.length-updates)+' new · '+updates+' changed · '+skipped+' skipped or unchanged. '+(truncated?'The provider returned a limited set. ':'')+(warning?esc(warning)+' ':'')+'Imported items are private.</p>'+(updates?'<p>Check each update to replace the saved details, including local edits. AI access will reset to private.</p>':'')+
  batch.map(({record:e,previous,warning},i)=>'<div class="review"><label><input type="checkbox" '+(previous?'':'checked')+' name="batch" value="'+i+'"> '+(previous?'Update · ':'')+esc(e.title)+'<small>'+info(e)+'</small></label>'+(warning?'<p>'+esc(warning)+'</p>':'')+'<details><summary>Review details</summary>'+(previous?'<p>Previously saved · '+esc(previous.title)+' · '+info(previous)+'</p><p class="details">'+esc(previous.detail)+'</p>':'')+'<p class="details">'+esc(e.detail)+'</p>'+link(e.url,'Original source')+'</details></div>').join('')+(batch.length?'<div class="foot">'+btn('select','Select new','new')+btn('select','Clear selection')+'</div><div class="sticky">'+btn('accept','Import selected','','solid')+'</div>':btn('close','Done')))
 }
 function download(name,text,type){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
@@ -484,12 +529,14 @@ document.addEventListener('click',async event=>{
   break
  case 'jumpStudy':
   event.preventDefault()
+  if(document.querySelector('.brief-more'))document.querySelector('.brief-more').open=true
   $('study')?.scrollIntoView({block:'center'})
   break
  case 'jumpToday':{
   event.preventDefault()
   const today=$('pulse').querySelector('[data-do="today"]')
   if(today&&date!==day)selectDate(day,today)
+  if(document.querySelector('.brief-more'))document.querySelector('.brief-more').open=true
   $('pulse').scrollTop=0
   $('pulse').scrollIntoView?.({block:'start'})
   break
@@ -554,13 +601,33 @@ document.addEventListener('click',async event=>{
   break
  }
  case 'import':edit();break
- case 'extract':{if(!$('raw').value.trim()){$('error').textContent='Paste a message first.';return}let r=prepareImport(extractNotice($('raw').value));for(let [k,v] of Object.entries(r))if(k!=='tags'&&(k!=='source'||v)&&$('edit').elements.namedItem(k))$('edit').elements.namedItem(k).value=v;$('error').textContent=r.start&&!r.end?'Only a start time was found. Add an end time or clear both times.':'Review the suggestions and check the source.';break}
+ case 'extract':{if(!$('raw').value.trim()){$('error').textContent='Paste a message first.';return}let r=prepareImport(extractNotice($('raw').value))
+ r.effort=r.category==='Academic'&&hasDuration($('raw').value)?estimate($('raw').value):''
+ r.dueTime||=''
+ for(let [k,v] of Object.entries(r))if(k!=='tags'&&(k!=='source'||v)&&$('edit').elements.namedItem(k))$('edit').elements.namedItem(k).value=v;$('error').textContent=r.start&&!r.end?'Only a start time was found. Add an end time or clear both times.':'Review the suggestions and check the source.';break}
  case 'detail':show(e.title,'<p>'+esc(e.source)+(e.room?' · '+esc(e.room):'')+' · '+relative(e.date)+' '+esc(e.start)+' '+esc(e.end)+'</p><p class="details">'+esc(e.detail)+'</p><div class="foot">'+link(e.url,'Original source')+(e.id.startsWith('local-')?btn('edit','Edit',id)+btn('delete','Delete',id,'line danger'):'')+(e.date?btn('toggle',store.plan.includes(id)?'Remove from plan':'Add to plan',id):'')+'</div>');break
  case 'edit':edit(e,true);break
- case 'delete':show('Delete this notice?','<p>'+esc(e.title)+' will also be removed from your plan.</p>'+btn('confirmDelete','Delete notice',id,'line danger'));break
- case 'confirmDelete':store.remove(id);store.entries=store.entries.filter(x=>x!==e);modal.close();change();break
+ case 'delete':{
+  const count=store.entries.filter(x=>x.studyFor===id&&!x.shared).length
+  show('Delete this notice?','<p>Remove '+esc(e.title)+(count?' and '+plural(count,'linked private study block'):'')+' from your inbox and plan?</p>'+btn('confirmDelete','Delete notice',id,'line danger'))
+  break
+ }
+ case 'confirmDelete':{
+  const removed=new Set(store.entries.filter(x=>x===e||x.studyFor===id&&!x.shared).map(x=>x.id))
+  store.entries=store.entries.filter(x=>!removed.has(x.id))
+  store.plan=store.plan.filter(key=>!removed.has(key))
+  modal.close();change();break
+ }
+ case 'reviewReset':
+  show('Reset this workspace?','<p>Permanently delete '+plural(store.entries.length,'notice')+', all study blocks, course pins and planner preferences from this browser. Saved AI keys and account connections are separate.</p><p>Back up your workspace in Sources first to preserve your plan and preferences.</p><div class="foot">'+btn('close','Cancel')+btn('resetWorkspace','Delete workspace data',String(store.version),'line danger')+'</div>')
+  break
+ case 'resetWorkspace':{
+  const result=resetWorkspace(Number(id))
+  if(!result.ok){show('Reset incomplete','<p role="alert">'+esc(result.reason)+'</p>');break}
+  modal.close();toast('Workspace reset');break
+ }
  case 'close':batch=[];modal.close();break
- case 'settings':show('Preferences','<p>Choose a daily study window of at least 45 minutes. Times use your device clock.</p><div class="group"><label>Study from<input type="time" id="study-start" value="'+esc(prefs.studyStart)+'"></label><label>Until<input type="time" id="study-end" value="'+esc(prefs.studyEnd)+'"></label></div><p role="alert" id="hours-error"></p><label>Interests, separated by commas<input id="interests" value="'+esc(prefs.interests.join(', '))+'"></label><p>These keywords prioritize opportunities and resources on this device. Only non-sensitive interest tags may pass to the peer Opportunity Board.</p>'+btn('prefs','Save preferences','','solid'));break
+ case 'settings':show('Preferences','<p>Choose a daily study window of at least 45 minutes. Times use your device clock.</p><div class="group"><label>Study from<input type="time" id="study-start" value="'+esc(prefs.studyStart)+'"></label><label>Until<input type="time" id="study-end" value="'+esc(prefs.studyEnd)+'"></label></div><p role="alert" id="hours-error"></p><label>Interests, separated by commas<input id="interests" value="'+esc(prefs.interests.join(', '))+'"></label><p>These keywords prioritize opportunities and resources on this device. Only non-sensitive interest tags may pass to the peer Opportunity Board.</p>'+'<div class="foot">'+btn('prefs','Save preferences','','solid')+btn('reviewReset','Reset workspace','','line danger')+'</div>');break
  case 'prefs':{
   const start=$('study-start').value,end=$('study-end').value
   if(!start||!end||minutes(end)-minutes(start)<45){$('hours-error').textContent='Choose at least 45 minutes within one day.';break}
@@ -568,19 +635,35 @@ document.addEventListener('click',async event=>{
   prefs.interests=$('interests').value.split(',').map(s=>s.trim()).filter(Boolean).slice(0,20);modal.close();change();break}
  case 'select':for(const input of document.querySelectorAll('input[name=batch]'))input.checked=id==='new'&&!batch[+input.value].previous;break
  case 'accept':{
+ if(reviewVersion!==store.version){$('inside').querySelector('p').textContent='Workspace changed. Reopen the source to review again.';break}
  let n=0
  for(const input of document.querySelectorAll('input[name=batch]:checked')){
  const {record,previous}=batch[+input.value]
  if(previous){Object.assign(previous,cleanEntry(record,previous.id),{shared:false,added:Date.now()});if(!record.date)store.remove(previous.id);n++}
- else{const result=store.add(record);if(result.ok){result.entry.added=Date.now();n++}}
+ else{const result=store.add(record);if(!result.ok)continue;result.entry.added=Date.now();n++}
  const saved=previous||store.entries.at(-1)
+ saved.shared=false
  if(currentBatch){saved.connector=currentBatch.id;saved.syncMode=currentBatch.mode}
  if(saved.date&&saved.category==='Schedule'&&(currentBatch?.calendar||record.source==='Calendar import')&&!store.plan.includes(saved.id))store.save(saved.id,store.version)
  }
  if(!n){$('inside').querySelector('p').textContent='Select at least one new or changed item.';break}
  modal.close();batch=[];page=1;filter='Recent';q='';change();toast(n+' imported');break
  }
- case 'export':{let list=visible().filter(x=>store.plan.includes(x.id)&&!x.done);if(!list.length)return toast('Add a dated item first');download('CampusRelay.ics',calendarText(list),'text/calendar');break}
+ case 'exportWithDeadlines':
+ case 'export':{const list=calendarItems(store,action==='exportWithDeadlines');if(!list.length)return toast('Add a dated item first');download('CampusRelay.ics',calendarText(list),'text/calendar');break}
+ case 'workspaceBackup':
+  try{download('CampusRelay-workspace.json',exportWorkspace(),'application/json')}
+  catch{toast('Could not create a full backup. Check records and the 8 MiB limit.')}
+  break
+ case 'workspaceFile':
+  if(store.entries.length)return toast('Use an empty workspace to restore a backup. Existing records are protected.')
+  $('workspace-file').click()
+  break
+ case 'workspaceRestore':{
+  const result=applyWorkspace(workspaceReview)
+  if(!result.ok){show('Restore incomplete','<p role="alert">'+esc(result.reason)+'</p>');break}
+  modal.close();toast('Workspace restored privately.');break
+ }
  case 'backup':if(!visible().length)return toast('Your inbox is empty. Add or import a notice first.');download('CampusRelay-notices.json',JSON.stringify(store.entries.filter(e=>e.id.startsWith('local-')),null,2),'application/json');break
  case 'search':if(space){space.command();break}page=1;filter='All';q='';render();openWorkspace();$('query').focus?.({preventScroll:true});break
  case 'category':edit({category:id});break
@@ -592,9 +675,10 @@ document.addEventListener('click',async event=>{
   try{
    const resp=await fetch(urlVal,{credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',signal:AbortSignal.timeout(10000)})
    if(!resp.ok)throw Error('HTTP '+resp.status)
-   const text=await resp.text()
+   const text=await readCalendarResponse(resp)
    const parsed=parseCalendar(text)
-   review(parsed.out.map(item=>({...item,url:item.url||'',source:`ICS feed · ${new URL(urlVal).hostname}`})),parsed.skipped)
+   review(parsed.out.map(item=>({...item,url:item.url||'',source:`ICS feed · ${new URL(urlVal).hostname}`})),parsed.skipped,false,false,undefined,parsed.cancellations)
+   currentBatch={id:'Calendar',mode:'Calendar feed',calendar:true}
   }catch(err){toast('Could not fetch .ics URL (check CORS/network): '+err.message)}
   break
  }
@@ -602,7 +686,7 @@ document.addEventListener('click',async event=>{
   const repo=$('ghRepo')?.value?.trim()
   try{
    const feed=await browserFeed('GitHub',repo,'')
-   review(feed.out,0,feed.truncated,true)
+   review(feed.out,feed.skipped,feed.truncated,true,feed.warning)
    currentBatch={id:'GitHub',mode:'Live API'}
   }catch(err){toast('GitHub sync failed: '+err.message)}
   break
@@ -628,10 +712,11 @@ document.addEventListener('click',async event=>{
  case 'nativeRead':case 'nativeFetch':await nativeReview(id,action==='nativeFetch');break
  case 'refresh':checkSources();break
  case 'setup':setup(id);break
- case 'disconnect':show('Disconnect '+providerNames[id]+'?','<p>This removes saved authorization for the account. Other sources using this authorization may disconnect too. Imported records stay in your inbox.</p>'+btn('removeAuth','Disconnect',id,'line danger')+btn('close','Cancel'));break
+ case 'disconnect':show('Disconnect '+providerNames[id]+'?','<p>This stops reads for this source in this browser session. Imported records stay in your inbox. To revoke account access, use your provider’s settings.</p>'+btn('removeAuth','Disconnect',id,'line danger')+btn('close','Cancel'));break
  case 'removeAuth':
  case 'sync':{
- if(syncing||!localService()||!providers.some(x=>x[0]===id))break
+ if(syncing||!providerState.some(p=>p.id===id&&p.configured)||!providers.some(x=>x[0]===id))break
+ const grant=providerState.find(p=>p.id===id)?.grant
  const disconnect=action==='removeAuth'
  if(disconnect)modal.close()
  const status=$('syncStatus')
@@ -645,14 +730,33 @@ document.addEventListener('click',async event=>{
  status.textContent=(disconnect?'Disconnecting ':'Fetching ')+providerNames[id]+'…'
  target.textContent=disconnect?'Disconnecting…':'Fetching…'
  try{
- const res=await fetch('/sync/'+(disconnect?'disconnect/':'')+id,{method:disconnect?'POST':'GET',headers,signal:AbortSignal.timeout(45000)})
+ const res=await fetch(sourcePath('sync/'+(disconnect?'disconnect/':'')+id),{method:disconnect?'POST':'GET',headers,signal:AbortSignal.timeout(45000)})
  const result=await res.json()
- if(!res.ok){status.textContent=result.error||'Check access and try again.';toast(status.textContent);break}
+ if(!res.ok){
+  const message=result.error||'Check access and try again.'
+  if(res.status===401&&page===6&&status===$('syncStatus')){
+   await checkSources()
+   const details=$('providerGrid')?.querySelector('a[href="/auth/'+id+'"]')?.closest('details')
+   if(details)details.open=true
+  }
+  status.textContent=message
+  toast(message)
+  break
+ }
  if(disconnect){syncing='';if(page===6)checkSources();toast('Disconnected');break}
  if(!Array.isArray(result.out))throw Error()
+ if(!localService()){
+  const check=await fetch(sourcePath('sync/status'),{headers,cache:'no-store',signal:AbortSignal.timeout(4500)})
+  if(!check.ok||!grant||!(await check.json()).providers.some(p=>p.id===id&&p.grant===grant)){
+   if(page===6)await checkSources()
+   toast('Account changed. Fetch again to review current records.')
+   break
+  }
+ }
  if(page!==6||modal.open||status!==$('syncStatus')){toast('Fetch ended. Return to Sources to fetch again.');break}
  status.textContent='Fetched for review'
- review(result.out,result.skipped,result.truncated,true)
+ review(result.out,result.skipped,result.truncated,true,result.warning,result.cancellations)
+ currentBatch={id,mode:localService()?'Local bridge':'Connected account',calendar:id.endsWith('Calendar')}
  }catch{status.textContent='Request failed. Check your connection and permissions, then try again.';toast(status.textContent)}
  finally{syncing='';target.disabled=false;target.textContent=disconnect?'Disconnect':'Fetch'}
  break
@@ -822,6 +926,7 @@ function setupTour(){
 setupTour()
 if(typeof location!=='undefined'&&location.search){
  const params=new URLSearchParams(location.search)
+ if(params.has('code'))page=6
  const name=params.get('connected')||params.get('authError')
  if(providers.some(p=>p[0]===name)){
  page=6

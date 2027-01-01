@@ -89,7 +89,7 @@ export function releaseRemoteBudget(composition, targetKey) {
 
 export function consumeAgentBudget(composition, now = Date.now()) {
   if (!composition) return null;
-  if (timeIsUp(composition, now)) return "the 90-second query deadline was reached";
+  if (timeIsUp(composition, now)) return "the 30-second query deadline was reached";
   if (composition.agentCalls >= composition.maxAgentCalls) {
     return `the per-query limit of ${composition.maxAgentCalls} agent invocations was reached`;
   }
@@ -321,7 +321,10 @@ export async function buildToolTable(ctx, spec, chain, parentSpan) {
       // callerSpec is the agent that has this tool. Its allow rules decide the sly_data
       // that goes to the partner and comes back.
       toolByName.set(name, { kind: "remote", url: ref, label, callerSpec: spec });
-      toolSchemas.push(schemaFor(name, { description: `Hand off to the ${label} network. Provide a natural-language request.` }));
+      const description = /(^|_)opportunity_board$/.test(name)
+        ? "Search the independent board. Set request to exactly LANGUAGE | LABEL, e.g. Python | good first issue. Use Any for no language preference. Labels are good first issue or help wanted. No personal data."
+        : `Hand off to the ${label} network. Provide a natural-language request.`;
+      toolSchemas.push(schemaFor(name, { description }));
     } else if (c.kind === "link") {
       // A dangling HOCON reference remains callable. Resolution is deferred until
       // the model actually selects it, at which point the UI asks for a peer URL.
@@ -495,6 +498,7 @@ export async function executeToolCalls(ctx, calls, parentSpan, chain, { maxConcu
     ? Math.max(1, Math.min(maxConcurrency, calls.length))
     : 1;
   const results = new Array(calls.length);
+  let stopWrites = false;
   let next = 0;
 
   const worker = async () => {
@@ -502,6 +506,11 @@ export async function executeToolCalls(ctx, calls, parentSpan, chain, { maxConcu
       const index = next++;
       if (index >= calls.length) return;
       const call = calls[index];
+      const website = call.entry?.kind === "website";
+      if (stopWrites && website && ctx.actions.entries.get(call.entry.ref)?.effect !== "read") {
+        results[index] = { ...call, content: JSON.stringify({status:"not_started", reason:"Earlier action failed or was declined. Read the current state before any new request."}) };
+        continue;
+      }
       const callCtx = { ...ctx, slyData: { ...initialSly } };
       const span = ctx.trace.start("tool", {
         parent: parentSpan,
@@ -517,9 +526,12 @@ export async function executeToolCalls(ctx, calls, parentSpan, chain, { maxConcu
           : `Error: unknown tool '${call.name}'`;
         const encoded = typeof raw === "string" ? raw : JSON.stringify(raw);
         const content = encoded ?? String(raw ?? "");
-        ctx.trace.end(span, { resultPreview: content.slice(0, 240) });
+        const stopped = website && raw?.status !== "succeeded";
+        if (stopped) stopWrites = true;
+        ctx.trace.end(span, { ...(stopped ? {status:raw?.status || "error"} : {}), resultPreview: content.slice(0, 240) });
         results[index] = { ...call, content, slyData: callCtx.slyData };
       } catch (error) {
+        if (website) stopWrites = true;
         const message = String(error?.message || error);
         const content = typeof error?.toolResult === "string"
           ? error.toolResult
@@ -571,7 +583,7 @@ export async function dispatchToolCall(ctx, entry, args, parentSpan, chain) {
     // A partner's write is confirmed in the partner's own window, not on this page.
     const confirm = registered.effect !== "read" && ctx.isTop
       ? ctx.confirmWebsiteActions : async () => true;
-    const receipts = await ctx.actions.execute(plan, confirm, crypto.randomUUID());
+    const receipts = await ctx.actions.execute(plan, confirm, crypto.randomUUID(), ctx.composition?.clock?.signal);
     const receipt = receipts?.[0];
     if (!receipt) {
       trace.note("action_receipt", { parent: parentSpan, origin: ctx.displayOrigin, action: registered.name, effect: registered.effect, confirmedByUser: false, status: "cancelled" });
@@ -684,7 +696,7 @@ export async function dispatchToolCall(ctx, entry, args, parentSpan, chain) {
         throw err;
       }
       if (decision === "decline") {
-        releaseRemoteBudget(ctx.composition, budgetKey);
+        // A declined request consumes this turn’s attempt. Never prompt twice.
         ctx.trace.note("consent", { parent: parentSpan, origin: ctx.displayOrigin, peerOrigin: host, peerLabel: entry.label || host, decision: "declined" });
         return `The user declined to contact ${host}. Proceed without it and note that to the user.`;
       }
