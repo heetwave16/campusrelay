@@ -8,6 +8,7 @@
   },
   "scripts": {
     "start": "node server.mjs",
+    "eval:live": "node tools/model-eval.mjs --auto",
     "test": "node --test tests/*.test.mjs",
     "test:browser": "node tests/browser.mjs && node tests/offline.browser.mjs && node tests/backup.browser.mjs && node tests/github-recovery.browser.mjs",
     "test:booking": "node tests/booking-live.browser.mjs",
@@ -15,7 +16,8 @@
     "test:peer": "node tests/peer-live.browser.mjs",
     "test:gemini": "node tests/workspace.browser.mjs",
     "build": "sh rebuild.sh && python3 package.py",
-    "build:vercel": "PEER_URL=https://heetwave16.github.io/campusrelay/opportunity_board sh rebuild.sh"
+    "build:vercel": "PEER_URL=https://heetwave16.github.io/campusrelay/opportunity_board sh rebuild.sh",
+    "verify:live": "node tools/verify-live.mjs"
   },
   "devDependencies": {
     "playwright": "^1.64.1",

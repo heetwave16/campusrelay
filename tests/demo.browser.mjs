@@ -13,6 +13,7 @@ try{
   await page.click('.demo-start [data-do=loadDemo]')
   assert.equal((await state()).entries.length,7)
   await page.click('[data-relay=approve-week]')
+  await page.waitForSelector('.week-row.saved')
   const before=await state()
   const sessions=before.entries.filter(e=>e.studyFor)
   assert.equal(sessions.length,2)
@@ -26,6 +27,7 @@ try{
    await page.screenshot({path:process.env.DEMO_CAPTURE})
   }
   await page.click('[data-relay=accept-notice]')
+  await page.waitForFunction(()=>JSON.parse(localStorage.getItem('campusrelay-v3')).entries.some(e=>e.title.startsWith('Demo lab change')))
   const after=await state()
   const lab=after.entries.find(e=>e.title.startsWith('Demo lab change'))
   assert.equal(lab.shared,false)

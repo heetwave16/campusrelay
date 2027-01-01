@@ -11,6 +11,7 @@ try{
  await source.goto(origin+'#workspace/brief')
  await source.click('.demo-start [data-do=loadDemo]')
  await source.click('[data-relay=approve-week]')
+ await source.waitForSelector('.week-row.saved')
  const original=await state(source)
  await source.click('#nav [data-id="6"]')
  const downloading=source.waitForEvent('download')

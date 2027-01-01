@@ -18,7 +18,7 @@
         "Find a 45-minute study block before my next deadline.",
         "Import or parse a new notice and track its course code.",
         "Switch to Exam Crunch Mode and spotlight my upcoming priorities.",
-        "Ask the independent opportunity board for open Python issues for new contributors and match them to my free slots."
+        "Ask the CampusRelay opportunity board for open Python issues for new contributors and match them to my free slots."
       ]
     }
   ],
@@ -28,7 +28,8 @@
     "byok_router": "https://api.otari.ai/api/v1"
   },
   "allowed_peers": [
-    "https://heetwave16.github.io"
+    "https://heetwave16.github.io",
+    "https://deadline-desk-agent.pages.dev"
   ],
   "peer_policy": {
     "mode": "closed",

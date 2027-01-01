@@ -42,9 +42,11 @@ export function studySlot(store,prefs,deadline,duration,date='',start='',now=new
  return null
 }
 
+export const sessions=sessionCount
+export const devpostLink=url=>typeof url==='string'&&/^https:\/\/[a-z0-9][a-z0-9-]{0,62}\.devpost\.com\/$/.test(url)
 export function isIssueSprint(entry){
  return !entry.shared&&entry.source==='Personal planner'&&Array.isArray(entry.tags)&&entry.tags.includes('Study block')&&
-  /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/[1-9]\d*$/.test(entry.url)&&
+  (devpostLink(entry.url)||/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/[1-9]\d*$/.test(entry.url))&&
   /^\d{4}-\d{2}-\d{2}$/.test(entry.sprintUntil)&&entry.start&&entry.end&&minutes(entry.end)-minutes(entry.start)===45
 }
 
@@ -72,6 +74,10 @@ export function planWeek(store,prefs={},now=new Date(),postpone=''){
   if(!lost&&blocked(exact)<missing)first=exact
  }
  if(postpone||!blocked(first)||!first.some(r=>r.state==='saved'))return first
+ // Release only flexible bookings before the last blocked deadline first.
+ const horizon=first.filter(r=>r.state==='blocked').map(r=>r.due+r.cutoff).sort().at(-1)
+ const targeted=allocate(store,prefs,now,postpone,horizon,offGrid)
+ if(!blocked(targeted))return targeted
  // Reclaim flexible time only if all displaced work fits.
  const retry=allocate(store,prefs,now,postpone,true,offGrid)
  return retry.some(r=>r.state==='blocked')?first:retry
@@ -174,6 +180,7 @@ function allocate(store,prefs,now,postpone,repack,exact){
  for(const entry of active)if(isIssueSprint(entry))linked.set(entry.id,[entry])
  const movable=new Set()
  if(repack)for(const task of due)for(const e of linked.get(task.id)||[]){
+  if(repack!==true&&e.date+e.start>=repack)continue
   if(!e.shared&&!e.done&&(e.date>today||e.date===today&&minutes(e.start)>=earliest))movable.add(e)
  }
  const rows=[],days=new Map()
@@ -305,9 +312,14 @@ function allocate(store,prefs,now,postpone,repack,exact){
  return rows
 }
 
-export function approveWeek(store,prefs,shown,now=new Date(),postpone=''){
+export function approveWeek(store,prefs,shown,now=new Date(),postpone='',allowPartial=false){
  const latest=planWeek(store,prefs,now,postpone)
  if(JSON.stringify(latest)!==JSON.stringify(shown))return false
+ // Only the single-assignment consent path may accept a shortfall.
+ if(latest.some(r=>r.state==='blocked')){
+  const pending=latest.filter(r=>r.state!=='saved')
+  if(allowPartial!==true||postpone||pending.some(r=>r.blockId||r.taskId!==pending[0].taskId))return false
+ }
  const changes=latest.filter(r=>r.state==='move'||r.state==='new')
  if(!changes.length)return false
  // Stage all records together. A failed validation leaves the original workspace intact.

@@ -38,6 +38,27 @@ try{
    assert.deepEqual(requests,[(google?router.slice(0,-7):router)+'/models'])
    assert.ok(await page.evaluate(k=>localStorage.getItem('nsweb-byok-profiles-v1')?.includes(k)&&!location.href.includes(k)&&!document.cookie.includes(k),key))
    if(port===8787)await page.locator('#lookup-board:not([hidden])').waitFor({state:'attached'})
+   if(google&&port===8787){
+    // The agent list used to cover the input and Send inside the drawer.
+    await page.click('#copilot')
+    for(const width of [1440,375]){
+     await page.setViewportSize({width,height:844})
+     await page.locator('#ns-input').click({timeout:3500})
+     await page.keyboard.type('Find my shared assignments')
+     const sent=page.waitForRequest('**/chat/completions')
+     await page.locator('#ns-send').click({timeout:3500})
+     await sent
+     await page.waitForSelector('.ns-inputbar[data-turn-active="false"]')
+     assert.equal(await page.inputValue('#ns-input'),'')
+     assert.ok(await page.evaluate(()=>{
+      const box=document.querySelector('#ns-send').getBoundingClientRect()
+      const list=document.querySelector('[data-ns-slot=agents]').getBoundingClientRect()
+      return box.bottom<=list.top&&box.right<=innerWidth
+     }))
+    }
+    await page.click('#close-copilot')
+    console.log('FIXTURE drawer input and Send reachable at 1440 and 375')
+   }
    if(!google){
     await page.evaluate(()=>window.__nsweb.engine.askFromWorkspace('List the available actions'))
     await page.getByText('Switch to available free/BYOK model',{exact:true}).click()
@@ -85,6 +106,7 @@ try{
  await page.goto('http://127.0.0.1:8787/#workspace/brief')
  await page.waitForFunction(()=>window.__nsweb?.engine.top.network)
  assert.equal(await page.locator('#storage').isVisible(),false)
+ await page.click('.notice-tools summary')
  await page.locator('[data-do=loadDemo]').first().click()
  assert.match(await page.innerText('#storage'),/in this tab only/)
  assert.match(await page.innerText('#screen'),/30 min overlap/i)

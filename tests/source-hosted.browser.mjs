@@ -56,7 +56,11 @@ try{
  await fetchButton.waitFor()
  assert.equal(reads,0)
  await fetchButton.scrollIntoViewIfNeeded()
- if(process.env.SOURCE_SCREENSHOT)await page.screenshot({path:process.env.SOURCE_SCREENSHOT})
+ if(process.env.SOURCE_SCREENSHOT){
+  await page.waitForSelector('#toast',{state:'hidden'})
+  await fetchButton.evaluate(button=>button.scrollIntoView({block:'center',behavior:'instant'}))
+  await page.screenshot({path:process.env.SOURCE_SCREENSHOT})
+ }
  await fetchButton.click()
  await page.waitForSelector('#inside .review')
  assert.equal(reads,1)

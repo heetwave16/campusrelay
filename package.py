@@ -30,7 +30,7 @@ for asset in ['campus.webp','quad.webp','swifts.webp']:
  uri='data:image/webp;base64,'+b64encode((d/asset).read_bytes()).decode()
  h=h.replace('./'+asset,uri).replace('src="'+asset+'"','src="'+uri+'"')
 h=re.sub('<a href="agent-manifest.*?</a><a href="source.zip".*?</a>','',h)
-h=h[:h.index('<section class="assistant"')]+'<section class="assistant" id="assistant"><button id="close-copilot">Close</button><div id="trace-proposal"></div><h2>Offline edition</h2><p>Use Quick answers in Ask agents for local results. Live chat, the independent board and account sync require the full project.</p></section>'+h[h.index('</section>',h.index('<section class="assistant"'))+10:]
+h=h[:h.index('<section class="assistant"')]+'<section class="assistant" id="assistant"><button id="close-copilot">Close</button><div id="trace-proposal"></div><h2>Offline edition</h2><p>Use Quick answers in Ask agents for local results. Live chat, the opportunity boards and account sync require the full project.</p></section>'+h[h.index('</section>',h.index('<section class="assistant"'))+10:]
 h=h.replace('Run a local check or ask your connected model below.','Run a local check on your saved notices.').replace('</body>','<script type="module">'+code+'</script></body>')
 (out/'CampusRelay-Local.html').write_text(h)
 roots=[Path('.')]

@@ -4,7 +4,7 @@
 .openai/
 .netlify/
 .vercel/
-node_modules/
+node_modules
 release/
 .DS_Store
 *.log

@@ -102,10 +102,10 @@ export async function githubFeed(name,token='',request=fetch){
  return {out,skipped,truncated,warning:warnings.join(' ')}
 }
 export async function browserFeed(kind,target,token){
- if(kind==='GitHub')return githubFeed(target,token)
+ if(kind==='GitHub'&&(target.trim()||!token))return githubFeed(target,token)
  if(kind.endsWith('Calendar')&&target){
   const url=safeUrl(target.replace(/^webcal:/i,'https:'))
-  if(!url)throw Error('Invalid calendar feed')
+  if(!url.startsWith('https://'))throw Error('Enter an HTTPS calendar feed')
   const res=await fetch(url,{credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000)})
   if(!res.ok)throw Error('Calendar HTTP '+res.status)
   return readExport(kind,await readCalendarResponse(res))

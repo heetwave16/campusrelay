@@ -1,6 +1,6 @@
-import {taskKind,readNotice,prepareNotice,stageNotice,acceptNotice,freeGap,freeGaps} from './notice.js'
-import {analyzeNotice,modelRequest} from './judgment.js'
-import {planWeek,approveWeek} from './adaptive.js'
+import {issueMatches,duration,taskKind,readNotice,prepareNotice,stageNotice,acceptNotice,freeGap,freeGaps} from './notice.js'
+import {planNotice,noticeTimeout,noticeBreaker,modelRequest,academicPayload,failureReason} from './judgment.js'
+import {planWeek,approveWeek,devpostLink} from './adaptive.js'
 import {day,store,prefs,persist} from './board.js'
 import {iso,shift,minutes,clock,extractNotice,prepareImport,findStudySlots,parseCalendar,parseEml,nextMinute} from './core.js'
 import {readExport} from './intake.js'
@@ -8,7 +8,7 @@ import {readExport} from './intake.js'
 const views=['brief','inbox','plan','opportunities','resources','agents','sources','courses']
 const samples=[
  ['Lab change','CS 301 • Systems lab moved to tomorrow 11:15–12:15 in Lab 402. Bring your laptop.'],
- ['Deadline','CS 301 • Lab report due tomorrow at 4 PM. Include a test log.'],
+ ['Deadline','Physics project due in 4 days at 4 pm, 3 hours'],
  ['Club sprint','Python club hackathon tomorrow 16:00–17:00. Pair up with a first-time contributor.']
 ]
 export const isStudy=e=>e.tags?.includes('Study block')&&e.source==='Personal planner'
@@ -23,7 +23,7 @@ export async function parseDrop(text,name=''){
  if(text.length>2000000)throw Error('Choose a file under 2 MB.')
  if(/BEGIN:VEVENT|BEGIN:VCALENDAR/.test(text))return parseCalendar(text)
  if(/\.eml$/i.test(name)||/^Subject:/im.test(text))return parseEml(text)
- if(/\.json$/i.test(name)||/^\s*[\[{]/.test(text))return readExport('Slack',text,name)
+ if(/\.json$/i.test(name)||/^\s*(?:\{\s*"|\[\s*\{)/.test(text))return readExport('Slack',text,name)
  const e=prepareImport(extractNotice(text))
  e.source||='Pasted notice'
  return {out:e.title?[e]:[],skipped:0}
@@ -41,6 +41,7 @@ export function mountSpace(ui){
  function enter(i){
   active=true
   intro.remove()
+  document.documentElement.classList.remove('opening-workspace')
   workspace.hidden=false
   if(location.hash!=='#workspace/'+views[i])history.pushState(null,'','#workspace/'+views[i])
   window.scrollTo({top:0,behavior:'instant'})
@@ -58,6 +59,7 @@ export function mountSpace(ui){
    workspace.hidden=true
    ui.refresh()
    window.dispatchEvent(new Event('resize'))
+   document.documentElement.classList.remove('opening-workspace')
    if(hash==='#overview')window.scrollTo(0,0)
   }
  }
@@ -104,7 +106,8 @@ export function mountSpace(ui){
   const names={campus_coordinator:'Coordinator',schedule_agent:'Timetable specialist',opportunity_agent:'Opportunity specialist',academic_agent:'Academic specialist'}
   engine().trace.addEventListener('event',({detail:e})=>{
    const kind=e.kind
-   if(kind==='consent'||kind==='sly_data_filter')log('Privacy firewall',e.decision||'Context filtered')
+   if(kind==='consent'||kind==='sly_data_filter')log('Permission',e.decision||'Context filtered')
+   if(kind==='consent'&&e.peerOrigin&&e.purpose)log('Board',e.decision==='allowed'?e.peerOrigin+' · '+e.purpose+' · No calendar sent':'Declined · Nothing sent')
    if(!['workspace_action','agent','remote_fetch','model_call','tool','tool_call','remote_call'].includes(kind)||e.phase==='update')return
    const label=e.action||e.tool||names[e.agent]||e.agent||(kind.startsWith('remote')?'Opportunity Board peer':'Model')
    log(label,e.phase==='start'?'running':(e.status||'complete')+' · '+Math.round(e.durationMs||0)+' ms')
@@ -115,7 +118,7 @@ export function mountSpace(ui){
   })
  }
  if(engine())wire()
- else document.addEventListener('relay-ready',wire,{once:true})
+ else document.addEventListener('relay-ready',()=>{wire();updateWeek(true)},{once:true})
 
  const cmd=document.createElement('dialog')
  cmd.className='relay-command'
@@ -174,7 +177,7 @@ export function mountSpace(ui){
 
  function card(){
   const p=pending.item
-  return '<article class="ghost-card"><small>PROPOSED · '+esc(p.date)+(p.shared?' · Shared with AI':' · Private')+'</small><strong>'+esc(p.title)+'</strong><p>'+esc(p.previousSlot?p.previousSlot.date+' '+p.previousSlot.start+' → ':'')+esc(p.start?p.start+' – '+p.end:'Asynchronous')+'</p>'+(p.sprintUntil?'<p>Keep the issue link and suggest replacement times through '+esc(p.sprintUntil)+'.</p>':'')+'<div class="foot">'+action('yes','Approve & Apply ✓','solid')+action('no','Decline ✕')+'</div></article>'
+  return '<article class="ghost-card"><small>PROPOSED · '+esc(p.date)+(p.shared?' · Shared with AI':' · Private')+'</small><strong>'+esc(p.title)+'</strong><p>'+esc(p.previousSlot?p.previousSlot.date+' '+p.previousSlot.start+' → ':'')+esc(p.start?p.start+' – '+p.end:'Asynchronous')+'</p>'+(p.sprintUntil?'<p>Keep the opportunity link and suggest replacement times through '+esc(p.sprintUntil)+'.</p>':'')+'<div class="foot">'+action('yes','Approve & Apply ✓','solid')+action('no','Decline ✕')+'</div></article>'
  }
  function decide(ok){
   if(!pending)return
@@ -216,11 +219,15 @@ export function mountSpace(ui){
  document.addEventListener('relay-cancel',()=>decide(false))
  window.addEventListener('hashchange',()=>{if(!active)decide(false)})
  function commit(action,apply){
-  const before=snapshot()
-  const ok=apply()
-  if(ok){store.version++;remember(before);persist()}
-  engine()?.trace.note('action_receipt',{action,effect:'write',status:ok?'succeeded':'failed',confirmedByUser:true})
-  toast(ok?'Plan updated':'Could not update the plan.')
+  const version=store.version
+  return serializePlan(()=>{
+   if(version!==store.version)return toast('Your plan changed. Review the new time.')
+   const before=snapshot(),previousUndo=undo
+   let ok=apply()
+   if(ok){store.version++;remember(before);ok=savePlan(before,version,previousUndo)}
+   engine()?.trace.note('action_receipt',{action,effect:'write',status:ok?'succeeded':'failed',confirmedByUser:true})
+   toast(ok?'Plan updated':'Could not update the plan.')
+  })
  }
  async function resolveClash(id){
   const e=busy().find(r=>r.id===id)
@@ -230,14 +237,15 @@ export function mountSpace(ui){
   if(await propose({...e,...slot,previousSlot:{date:e.date,start:e.start}},'resolve_schedule_conflict'))
    commit('resolve_schedule_conflict',()=>{Object.assign(e,slot);return true})
  }
- async function sprint(title,slot,url=''){
+ async function sprint(title,slot,url='',until=''){
   const current=()=>freeGaps(store,prefs,new Date(),undefined,slot?.date).some(g=>g.date===slot?.date&&g.start===slot.start&&g.end===slot.end)
   if(!slot||!future(slot.date,slot.start))return toast('No available slot. Check your plan for a new gap.')
   if(!current()){showIssues();return toast('Gap changed. Review the new time.')}
   const entry={...slot,title:('Study · '+title).slice(0,180),category:'Schedule',source:'Personal planner',detail:'',tags:['Study block']}
   if(url){
-   if(busy().some(e=>e.url===url&&e.sprintUntil))return toast('This issue already has a session in My plan.')
-   Object.assign(entry,{url,sprintUntil:shift(day,6),detail:'Open the issue on GitHub to check its current status.'})
+   if(until&&(!devpostLink(url)||slot.date>until))return toast('That review window has closed. Search again.')
+   if(busy().some(e=>e.url===url&&e.sprintUntil))return toast('This opportunity already has a session in My plan.')
+   Object.assign(entry,{url,sprintUntil:until||shift(day,6),detail:until?'Check the organizer’s rules, eligibility and deadline before entering.':'Open the issue on GitHub to check its current status.'})
   }
   if(!await propose(entry,'lock_study_block'))return
   if(!current())return toast('Gap changed. Review the new time.')
@@ -280,20 +288,68 @@ export function mountSpace(ui){
   strip.insertAdjacentHTML('afterend','<div class="day-map"><div class="hours">'+[0,4,8,12,16,20,24].map(h=>'<span>'+h+'</span>').join('')+'</div><div class="tracks" style="height:'+Math.max(26,entries.length*9+8)+'px">'+bars+zones.map(c=>'<em style="'+rail(c.overlapStart,c.overlapEnd)+'"></em>').join('')+(date===iso(new Date())?'<u id="minute-line"></u>':'')+'</div>'+zones.map(c=>'<div class="clash-zone">'+esc(c.overlapStart+' – '+c.overlapEnd)+' '+action('resolve:'+c.second,'✦ Auto-Resolve Clash')+'</div>').join('')+(pending?.item.date===date?card():'')+blocks+'</div>')
   tick()
  }
- let disconnectModelObserver,expanded=false,proposal,records=[],undo,controller,mode=''
- const snapshot=()=>({entries:structuredClone(store.entries),plan:[...store.plan],prefs:{...prefs}})
+ let disconnectModelObserver,proposal,records=[],undo,controller,trail=[],mode='',expanded=false
+ const timings=new Map(),breakers=new Map(),edited=new Map()
+ let manualText=null
+ const draftKey='campusrelay-notice-draft'
+ let recovery='',recoveryFailed=false
+ try{
+  const text=sessionStorage.getItem(draftKey)
+  if(text&&text.length<=6000)draft=recovery=text
+ }catch{}
+ function forgetDraft(){
+  if(!recovery)return
+  recovery=''
+  recoveryFailed=false
+  try{sessionStorage.removeItem(draftKey)}catch{toast('Could not remove the temporary draft. Close this tab to clear it.')}
+ }
+ function savePlan(before,version,previousUndo,restoreText){
+  return persist(()=>{
+   store.entries=before.entries
+   store.plan=before.plan
+   store.version=version
+   Object.assign(prefs,before.prefs)
+   undo=previousUndo
+   restoreText?.()
+  })
+ }
+ // A second tab can hold the write lock. Keep the page open until the
+ // operation finishes, and never replay an approval after a lock timeout.
+ async function serializePlan(fn,button){
+  if(!navigator.locks)return fn()
+  const warn=event=>{event.preventDefault();event.returnValue=true}
+  const label=button?.textContent
+  if(button){button.disabled=true;button.textContent='Saving…'}
+  window.addEventListener('beforeunload',warn)
+  toast('Saving privately…')
+  let acquired=false
+  try{
+   await navigator.locks.request('campusrelay-plan',{signal:AbortSignal.timeout(5000)},()=>{
+    acquired=true
+    return fn()
+   })
+  }catch(error){
+   if(acquired)throw error
+   toast('Could not save. Check the other tab and try again.')
+  }finally{
+   window.removeEventListener('beforeunload',warn)
+   if(button?.isConnected){button.disabled=false;button.textContent=label}
+  }
+ }
+ const snapshot=()=>({entries:structuredClone(store.entries),plan:[...store.plan],prefs:structuredClone(prefs)})
  function remember(before){
   undo={before,version:store.version,settings:JSON.stringify(prefs)}
  }
  function undoLast(){
   if(!undo||undo.version!==store.version||undo.settings!==JSON.stringify(prefs))return toast('The plan changed. Undo expired.')
+  const before=snapshot(),version=store.version,previousUndo=undo
   const {entries,plan,prefs:old}=undo.before
   store.entries=entries
   store.plan=plan
   Object.assign(prefs,old)
   undo=null
-  ui.change()
-  toast('Restored the previous plan')
+  store.version++
+  toast(savePlan(before,version,previousUndo)?'Restored the previous plan':'Could not save undo. Plan unchanged.')
  }
  function drawProposal(){
   const out=$('notice-result')
@@ -308,6 +364,7 @@ export function mountSpace(ui){
   const summary=proposal.partial?feasible+' min fit before the deadline':moved.length&&changes.length===moved.length?
    moved.length+' session'+(moved.length===1?' moves':'s move')+(stable?' · '+stable+' unchanged':''):changes.length?changes.length+' study session'+(changes.length===1?'':'s'):'No study sessions to change'
   out.innerHTML='<b>'+summary+'</b><small>Checked against your private calendar</small>'+
+   records.filter(r=>r.update&&r.previous).map(r=>'<p>'+esc(r.title)+' · Deadline '+esc(r.previous)+' → '+esc(r.date+' '+(r.dueTime||''))+'</p>').join('')+
    changes.map(r=>'<div class="proposal-row'+(r.previous?' revised':'')+'"><b>'+esc(r.step||r.title)+'</b> <span>'+
    (r.previous?'<s>'+esc(when(r.previous.date,r.previous.start)+'–'+r.previous.end)+'</s> ':'')+
    (r.start?esc(when(r.date,r.start)+'–'+r.end):'No slot')+'</span>'+
@@ -315,30 +372,6 @@ export function mountSpace(ui){
    (blocked.length?'<p role="alert">'+blocked.reduce((sum,r)=>sum+r.duration,0)+' min still need a slot. Check your study hours or ask for an extension. No changes saved.</p>'+
     (proposal.partial?'<div class="foot">'+action('accept-partial','Save deadline + '+feasible+' min privately','solid')+action('discard-notice','Discard')+'</div>':''):
     '<div class="foot">'+action('accept-notice','Approve & save privately','solid')+action('discard-notice','Discard')+'</div>')
- }
- function drawRecords(){
-  const out=$('quick-preview')
-  if(!records.length){out.textContent='No deadline or timed event found. Include a task and date, or use manual review.';return}
-  out.innerHTML='<div class="notice-editor"><small>'+esc(mode)+'</small>'+records.map((e,i)=>{
-   const conflict=busy().find(x=>intersects(x,e))
-   return '<div class="notice-item"><b>'+esc(e.title)+'</b>'+
-    (e.update?'<small>Update deadline from '+esc(e.previous)+'</small>':e.unmatched?'<strong>No unique match. This will create a new task.</strong>':'')+
-    (conflict?'<strong>Clash with '+esc(conflict.title)+'</strong>':'')+
-    '<div class="notice-fields"><label>Date<input data-field="date" data-i="'+i+'" type="date" value="'+esc(e.date)+'"></label>'+
-    (e.category==='Schedule'?['start','end'].map(field=>'<label>'+(field==='start'?'Start':'End')+'<input type="time" data-i="'+i+'" data-field="'+field+'" value="'+esc(e[field])+'"></label>').join(''):
-     '<label>Due time<input data-field="dueTime" data-i="'+i+'" type="time" value="'+esc(e.dueTime)+'"></label>'+
-     '<label>Work (minutes)<input type="number" data-field="effort" data-i="'+i+'" min="1" max="1800" value="'+esc(e.effort)+'"></label>')+
-    '</div>'+(e.category==='Academic'&&taskKind(e.title)?'<label class="learn"><input type="checkbox" data-field="remember" data-i="'+i+'"> Remember these minutes for future '+esc(taskKind(e.title))+' tasks'+(e.remembered?' · Using saved estimate':'')+'</label>':'')+(e.reason?'<small>Model suggestion · '+esc(e.reason)+'</small>':'')+'</div>'
-  }).join('')+'</div><div id="notice-result"></div>'
-  out.oninput=event=>{
-   const {field,i}=event.target.dataset
-   if(!field)return
-   stopAnalysis()
-   if(field==='start'||field==='end'||field==='date')out.querySelectorAll('.notice-item')[i]?.querySelector('strong')?.remove()
-   records[i][field]=field==='effort'?event.target.valueAsNumber:field==='remember'?event.target.checked:event.target.value
-   drawProposal()
-  }
-  drawProposal()
  }
  function stopAnalysis(){
   if(!controller)return
@@ -348,77 +381,171 @@ export function mountSpace(ui){
   $('notice-progress')?.replaceChildren()
   if($('notice-ai'))$('notice-ai').disabled=false
  }
- async function useModel(){
-  const agent=engine()
-  if(!hasModel()||agent.byokKey==='demo'||!agent.modelOverride)return $('ai-pill')?.click()
-  if($('quick-preview').dataset.plain!=='true')return
-  if(agent.byokKey&&draft.includes(agent.byokKey))return toast('Remove credentials before analysis.')
-  if(!draft.trim()||draft.length>6000||records.some(r=>r.category==='Schedule'))return toast('Select academic work only, up to 6,000 characters.')
-  const base=agent.userRouter.baseUrl
-  const destination=agent.publisherFundedLLM&&agent.top.manifest.llm_router.workspace_model?(agent.top.manifest.llm_router.workspace_model.startsWith('openai/')?'Groq via this computer':'Google Gemini via this computer'):new URL(base,location.href).host
-  if(!confirm('Send only the pasted notice to '+destination+' for estimates and steps? Remove private information first. Up to three model requests.'))return
-  const token=++generation
-  controller?.abort()
-  controller=new AbortController()
-  const out=$('quick-preview')
-  const progress=$('notice-progress')
-  const showProgress=text=>{progress.innerHTML=esc(text)+' '+action('cancel-ai','Cancel')}
-  showProgress('Reading tasks. You can still edit or save your local plan.')
-  $('notice-ai').disabled=true
-  try{
-   const result=await analyzeNotice(draft,modelRequest({base,key:agent.byokKey,model:agent.modelOverride}),new Date(),event=>{
-    if(event.tool||event.repair){
-     if(token!==generation)return
-     showProgress(event.repair?'Checking the estimate again…':'Preparing study steps…')
-     log('Notice planner',event.tool||'Retry invalid result')
-    }
-   },AbortSignal.any([controller.signal,AbortSignal.timeout(45000)]))
-   if(token!==generation||!out.isConnected)return
-   mode='AI · '+agent.modelOverride
-   records=prepareNotice(store,result,prefs)
-  }catch(error){
-   if(token!==generation||!out.isConnected)return
-   const message=error.message==='HTTP 429'?'Model quota reached':/HTTP 40[13]/.test(error.message)?'Check model access':'Model unavailable or invalid result'
-   progress.textContent=(error.name==='TimeoutError'?'Analysis timed out':message)+'. Your draft is unchanged. Retry or use the local plan.'
-   controller=null
-   $('notice-ai').disabled=false
-   return
-  }
-  progress.replaceChildren()
-  controller=null
-  $('notice-ai').disabled=false
-  drawRecords()
- }
  function boxExamples(out,hasInput){
   const box=out.closest('.relay-drop')
   box.querySelector('.notice-samples').hidden=hasInput
   const demo=box.querySelector('.demo-start')
   if(demo)demo.hidden=hasInput
  }
+ function drawRecords(){
+  const out=$('quick-preview')
+  if(!records.length){out.textContent=mode+' · No deadline or timed event found. Include a task and date, or use manual review.';return}
+  out.innerHTML='<div class="notice-editor"><small>'+esc(mode)+'</small>'+records.map((e,i)=>{
+   const conflict=busy().find(x=>intersects(x,e))
+   const field=(key,type,label)=>'<label>'+label+'<input data-i="'+i+'" type="'+type+'" data-field="'+key+'" value="'+esc(e[key])+'"></label>'
+   return '<div class="notice-item"><b>'+esc(e.title)+'</b>'+
+    (e.candidates?'<label>Matching task <select data-i="'+i+'" data-field="match"><option value="">Choose an action</option>'+e.candidates.map(t=>'<option value="'+esc(t.id)+'">Update '+esc(t.title+' · '+t.date+' '+(t.dueTime||''))+'</option>').join('')+(e.moved?'':'<option value="new">Create separately</option>')+'</select></label>':e.update?'<small>Update deadline from '+esc(e.previous)+'</small>':e.unmatched?'<strong>No active task to update.</strong>':'')+
+    (conflict?'<strong>Clash with '+esc(conflict.title)+'</strong>':'')+
+    '<div class="notice-fields">'+field('date','date','Date')+
+    (e.category==='Schedule'?field('start','time','Start')+field('end','time','End'):
+     field('dueTime','time','Due time')+field('effort','number','Work (minutes)'))+
+    '</div>'+(e.category==='Academic'&&taskKind(e.title)?'<label class="learn"><input type="checkbox" data-field="remember" data-i="'+i+'"> Remember minutes for future '+esc(taskKind(e.title))+' tasks'+(e.remembered?' · Using saved estimate':'')+'</label>':'')+
+    (e.reason?'<small>Model suggestion · '+esc(e.reason)+'</small>':'')+'</div>'
+  }).join('')+'</div><div id="notice-result"></div>'
+  out.oninput=event=>{
+   const {field,i}=event.target.dataset
+   if(!field)return
+   if(!edited.has(i))edited.set(i,new Set())
+   const touched=edited.get(i)
+   touched.add(field)
+   if(field==='match'){
+    for(const key of ['createNew','update','effort'])touched.add(key)
+    const record=records[i],choice=event.target.value
+    record.createNew=choice==='new'
+    record.update=record.candidates.find(t=>t.id===choice)?.id
+    const original=store.entries.find(t=>t.id===record.update)
+    if(!record.originalTime&&!record.needsTime&&!touched.has('dueTime')){
+     record.dueTime=original?.dueTime||''
+     out.querySelector('[data-field=dueTime][data-i="'+i+'"]').value=record.dueTime
+    }
+    if(!duration(record.detail)){
+     record.effort=original?.effort||record.originalEffort
+     out.querySelector('[data-field=effort][data-i="'+i+'"]').value=record.effort
+    }
+    drawProposal()
+    return
+   }
+   if(['start','end','date'].includes(field))event.target.closest('.notice-item')?.querySelector('strong')?.remove()
+   records[i][field]=field==='effort'?event.target.valueAsNumber:field==='remember'?event.target.checked:event.target.value
+   drawProposal()
+  }
+  for(const select of out.querySelectorAll('[data-field=match]')){
+   const r=records[select.dataset.i]
+   select.value=r.createNew?'new':r.update||''
+  }
+  for(const box of out.querySelectorAll('[data-field=remember]'))box.checked=!!records[box.dataset.i].remember
+  drawProposal()
+ }
+ async function useModel(){
+  if($('notice-ai').disabled)return
+  const agent=engine()
+  if(!hasModel()||agent.byokKey==='demo'||!agent.modelOverride)return $('ai-pill')?.click()
+  const payload=academicPayload(draft)
+  if($('quick-preview').dataset.plain!=='true'||(agent.byokKey&&draft.includes(agent.byokKey))||!payload)return toast('Select only academic work, up to 6,000 characters. Remove credentials.')
+  const base=agent.userRouter.baseUrl
+  const host=agent.publisherFundedLLM?(agent.modelOverride.startsWith('openai/')?'Groq':'Google Gemini'):new URL(base,location.href).host
+  const model=agent.modelOverride,provider=host+'/'+model
+  if(breakers.get(provider)?.blocked()){
+   mode='Local planner (non-AI) · Model paused after repeated failures. Try in 30 seconds. Nothing sent this time.'
+   drawRecords()
+   return
+  }
+  if(!confirm('Send this academic text to '+host+' for estimates and steps? Your saved calendar stays here. Remove private details first. Up to three steps. Each can retry once after a timeout or service outage (six requests maximum). Keep a temporary copy in this tab for refresh recovery until you edit, discard or save it.\n\n'+payload))return
+  const token=++generation
+  controller?.abort()
+  controller=new AbortController()
+  recovery=draft
+  try{sessionStorage.setItem(draftKey,draft);recoveryFailed=false}catch{recoveryFailed=true}
+  const out=$('quick-preview'),calls=[]
+  log('Model request','Academic notice to '+host+' · Saved calendar excluded')
+  proposal=null
+  out.innerHTML='<div class="notice-progress"><div><strong role="status">Reading your notice…</strong> <span aria-live="off">0 s</span></div>'+
+   '<p>Only the approved text goes to '+esc(host)+'. Your calendar stays here. Nothing saved to your plan.</p>'+
+   (recoveryFailed?'<p>Refresh recovery unavailable. Keep this tab open.</p>':'')+action('cancel-ai','Cancel AI and plan locally')+'</div>'
+  const step=out.querySelector('.notice-progress strong'),clock=out.querySelector('.notice-progress span')
+  $('notice-ai').disabled=true
+  const samples=timings.get(provider)||[],started=performance.now()
+  let clean=true
+  if(!breakers.has(provider))breakers.set(provider,noticeBreaker())
+  const tick=setInterval(()=>{
+   if(token!==generation||!clock.isConnected)return clearInterval(tick)
+   const seconds=Math.floor((performance.now()-started)/1000)
+   clock.textContent=seconds+' s'+(seconds>=8?' · You can switch to local planning now':'')
+  },1000)
+  const response=await planNotice(payload,modelRequest({base,key:agent.byokKey,model}),new Date(),event=>{
+   if(token!==generation||!out.isConnected)return
+   if(event.retry||event.repair)clean=false
+   if(event.tool||event.repair||event.retry){
+    calls.push(event.tool||(event.retry?'Retrying '+event.stage+' once ('+event.retry+')':'Correcting an invalid answer'))
+    step.textContent=event.retry?'Service interrupted. Retrying once…':event.repair?'Checking an incomplete answer again…':
+     event.tool==='identify_work'?'Checking tasks and estimating study time…':'Checking the response…'
+    log('Notice planner',calls.at(-1))
+   }
+  },controller.signal,{timeoutMs:noticeTimeout(samples),breaker:breakers.get(provider)}).finally(()=>clearInterval(tick))
+  if(token!==generation||!out.isConnected)return
+  if(response.fallback){
+   mode=failureReason(response.error)+' · Local planner (non-AI) · '+(response.error?.message==='Cooling down'?'Nothing sent this time':'Request attempted to '+host)
+   if(response.identified)mode+=' · Kept identified tasks'
+   trail=[...calls,response.identified?'Kept identified tasks':'Local extraction','Estimated effort locally']
+  }else{
+   if(clean)timings.set(provider,[...samples,performance.now()-started].slice(-30))
+   mode='AI · '+model+' · Notice sent to '+host+' · Study sessions of 15–45 minutes'
+   trail=calls
+  }
+  if(recoveryFailed)mode+=' · Refresh recovery unavailable. Keep this tab open.'
+  log('Notice planner',response.fallback?failureReason(response.error)+' · Local planner':'Ready for review')
+  controller=null
+  const next=prepareNotice(store,response.records,prefs)
+  // The provider never receives local field edits. Preserve them in the review.
+  for(const [i,keys] of edited){
+   if(!next[i]||next[i].title!==records[i]?.title)continue
+   if(keys.has('match')&&!next[i].originalTime&&!next[i].needsTime)next[i].dueTime=records[i].dueTime
+   for(const key of keys)if(key!=='match')next[i][key]=records[i][key]
+  }
+  records=next
+  $('notice-ai').disabled=false
+  drawRecords()
+ }
  async function preview(name=''){
   stopAnalysis()
   $('notice-progress')?.replaceChildren()
   const token=++generation,start=performance.now()
+  if($('notice-ai'))$('notice-ai').hidden=true
+  if($('quick-preview'))$('quick-preview').dataset.plain='false'
+  controller?.abort()
   records=[]
+  edited.clear()
   proposal=null
   items=[]
   importInfo={}
   const out=$('quick-preview')
   if(!out)return
+  out.replaceChildren()
+  $('quick-review').disabled=true
+  if(recovery&&draft!==recovery)forgetDraft()
   try{
+   if(!name&&draft.length>6000&&!/BEGIN:VCALENDAR|^Subject:|^\s*(?:\{\s*"|\[\s*\{)/im.test(draft)){
+    out.textContent='This notice exceeds 6,000 characters. Split it into shorter notices. Nothing sent or saved.'
+    return
+   }
    const parsed=await parseDrop(draft.trim(),name)
    if(token!==generation||!out.isConnected)return
    items=parsed.out
+   if(parsed.cancellations?.length||items.some(r=>r.providerId))$('quick-review').closest('details').open=true
    importInfo=parsed
-   const plain=!name&&!/BEGIN:VEVENT|BEGIN:VCALENDAR|^Subject:|^\s*[\[{]/im.test(draft)
-   out.dataset.plain=String(plain)
-   $('notice-ai').hidden=!plain||draft.length>6000||!draft.trim()||!$('ai-pill')||!hasModel()
-   $('notice-ai').disabled=false
    boxExamples(out,!!draft.trim())
+   const plain=!name&&!/BEGIN:VEVENT|BEGIN:VCALENDAR|^Subject:|^\s*(?:\{\s*"|\[\s*\{)/im.test(draft)
+   out.dataset.plain=String(plain)
+   $('notice-ai').hidden=true
+   $('notice-ai').disabled=false
    if(plain&&draft.trim()){
     records=prepareNotice(store,readNotice(draft),prefs)
-    mode=records.every(e=>e.category==='Schedule')?'Fixed event · Review the date and time':'On this device · Study sessions of 15–45 minutes'
-    $('notice-ai').hidden||=records.some(r=>r.category==='Schedule')
+    mode='Local planner (non-AI) · '+(recovery?'Draft restored, no automatic resend':'Nothing sent')+' · Study sessions of 15–45 minutes'
+    trail=['Read '+records.length+(records.length===1?' item':' items')]
+    if(records.some(r=>r.category==='Academic'))trail.push('Estimated effort')
+    const eligible=!records.some(r=>r.category==='Schedule')&&academicPayload(draft)
+    $('notice-ai').hidden=!eligible||!hasModel()
+    if(!eligible&&records.length&&hasModel())mode+=' · To use your model, paste just the academic task without other reminders or instructions.'
     $('quick-review').disabled=!items.length
     drawRecords()
     return
@@ -438,18 +565,20 @@ export function mountSpace(ui){
   stopAnalysis()
   decide(false)
   draft='';items=[];records=[];undo=null;proposal=null;postpone='';issues=[];suggestions=[]
+  forgetDraft()
   timers.clear()
  })
  function dropzone(){
-  const html='<section class="relay-drop"><div class="between"><b>Plan from a notice</b><small>Private by default</small></div><textarea id="quick-text" aria-label="Paste a campus notice" maxlength="12000" rows="2" placeholder="Try “Physics project due tomorrow at 4 pm, 3 hours”"></textarea><button type="button" class="line" id="notice-ai" hidden>Estimate with my model</button><div id="notice-progress" role="status"></div><div class="foot notice-samples">'+samples.map(([s],i)=>action('sample:'+i,s,'puck')).join('')+'</div><div id="quick-preview" aria-live="polite"></div><div class="foot"><button class="line" id="quick-review" disabled>Manual review</button><label class="line">Choose file<input class="sr-file" id="quick-file" type="file" accept=".ics,.json,.eml"></label></div></section>'
+  const html='<section class="relay-drop"><div class="between"><b>Plan from a notice</b><small>Private by default</small></div><textarea id="quick-text" aria-label="Paste a campus notice" rows="2" placeholder="Paste a deadline, class change or assignment here…"></textarea><button type="button" class="line" id="notice-ai" hidden>Estimate with my model</button><div id="notice-progress" role="status"></div><div class="foot notice-samples"><span>Try an example</span>'+samples.map(([s],i)=>action('sample:'+i,s,'puck')).join('')+'</div><div id="quick-preview" aria-live="polite"></div><details class="notice-tools"><summary>Import a file or review manually</summary><div class="foot"><button class="line" id="quick-review" disabled>Manual review</button><label class="line">Choose file<input class="sr-file" id="quick-file" type="file" accept=".ics,.json,.eml"></label></div></details></section>'
   if(ui.current()===0)screen.querySelector('.masthead').insertAdjacentHTML('afterend',html)
   else put(html)
   const field=$('quick-text'),box=field.closest('section')
+  if(ui.current()!==0)box.querySelector('.notice-tools summary').textContent='Import a file or review manually'
   $('notice-ai').onclick=useModel
   const ai=$('notice-ai')
   const refreshModel=()=>{
    ai.textContent=engine()?.publisherFundedLLM&&engine().top.manifest.llm_router.workspace_model?(engine().top.manifest.llm_router.workspace_model.startsWith('openai/')?'Estimate with Groq':'Estimate with Gemini'):'Estimate with my model'
-   ai.hidden=$('quick-preview').dataset.plain!=='true'||!draft.trim()||draft.length>6000||!hasModel()||records.some(r=>r.category==='Schedule')||items.some(r=>r.providerId)}
+   ai.hidden=$('quick-preview').dataset.plain!=='true'||!academicPayload(draft)||draft.length>6000||!hasModel()||records.some(r=>r.category==='Schedule')||items.some(r=>r.providerId)}
   refreshModel()
   field.onfocus=refreshModel
   if($('ai-pill')){
@@ -462,7 +591,14 @@ export function mountSpace(ui){
   field.oninput=()=>{draft=field.value;preview()}
   async function read(file){
    if(!file||file.size>2000000||!/\.(eml|ics|json)$/i.test(file.name))return toast('Choose an ICS, EML or JSON file under 2 MB.')
-   try{draft=await file.text();field.value=draft;preview(file.name)}catch{toast('Could not read this file.')}
+   const token=++generation
+   controller?.abort()
+   try{
+    const text=await file.text()
+    if(token!==generation||!field.isConnected)return
+    field.value=draft=text
+    preview(file.name)
+   }catch{toast('Could not read this file.')}
   }
   $('quick-file').onchange=e=>read(e.target.files[0])
   box.ondragover=e=>{e.preventDefault();box.classList.add('over')}
@@ -470,6 +606,7 @@ export function mountSpace(ui){
   box.ondrop=e=>{e.preventDefault();box.classList.remove('over');read(e.dataTransfer.files[0])}
   $('quick-review').onclick=()=>{
    if(items.length===1&&!items[0].providerId&&!importInfo.cancellations?.length){
+    manualText=draft
     const item={...items[0]}
     // Keep the student's reviewed timing when switching to manual entry.
     if(records.length===1){
@@ -477,12 +614,46 @@ export function mountSpace(ui){
      Object.assign(item,{category,date,start,end,dueTime,effort})
     }
     ui.edit({...item,shared:false,planned:item.category==='Schedule'})
+    $('edit')?.closest('dialog')?.addEventListener('close',()=>{manualText=null},{once:true})
    }
    else if(items.length||importInfo.cancellations?.length)ui.review(items,importInfo.skipped,false,false,undefined,importInfo.cancellations)
   }
   preview()
  }
+ let looking=false,boardMessage=''
+ async function contests(){
+  if(looking||$('lookup-board')?.disabled)return
+  const list=$('issue-list')
+  if(!list)return
+  looking=true
+  issues=[]
+  boardMessage='Waiting for permission to contact Deadline Desk…'
+  showIssues()
+  try{
+   const {findContests}=await import('./contests.js')
+   const agent=engine()
+   if(!list.isConnected)return
+   if(!agent)throw Error('Agent unavailable')
+   const matches=await findContests(agent.top.manifest,message=>{
+    const allow=confirm(message)
+    if(allow)list.textContent='Checking public hackathons on Deadline Desk…'
+    return allow
+   },agent.trace)
+   if(!list.isConnected)return
+   issues=matches||[]
+   boardMessage=matches===null?'Declined. No board request sent.':'No matching free Devpost hackathons returned. Try the GitHub board.'
+   if(matches)log('Deadline Desk','Read public hackathons · Calendar checked locally')
+  }catch(error){
+   boardMessage=error.message==='HTTP 429'?'Deadline Desk is rate limited. Try again later.':'Deadline Desk unavailable or its response could not be verified. Your plan is unchanged.'
+   log('Deadline Desk','Search unavailable · No plan changes')
+  }finally{
+   looking=false
+   if(list.isConnected)showIssues()
+  }
+ }
  async function scout(){
+  if(looking)return
+  boardMessage=''
   const btn=$('lookup-board')
   const select=$('board-language')
   if(select&&select.value==='Any'){
@@ -496,17 +667,27 @@ export function mountSpace(ui){
   await btn.onclick()
   if($('issue-list'))showIssues()
  }
- document.addEventListener('relay-issues',e=>{issues=e.detail;showIssues()})
+ document.addEventListener('relay-issues',e=>{if(!looking){boardMessage='';issues=e.detail;showIssues()}})
  let suggestions=[]
  function showIssues(){
   const list=$('issue-list')
   if(!list)return
+  if(issues[0]?.until){
+   const gap=freeGap(store,prefs)
+   suggestions=issues.map(c=>gap&&gap.date<=c.until?gap:null)
+   list.innerHTML='<p class="data-receipt">Deadline Desk received only the filters “hackathon” and “English”. Your calendar stayed here. Free English-language hackathons on Devpost. Review the organizer’s rules and deadline before entering. Times use your device time zone.</p>'+issues.map((c,i)=>{
+    const g=suggestions[i]
+    return '<article><a target="_blank" rel="noopener noreferrer" href="'+esc(c.url)+'">'+esc(c.title)+' ↗</a><small>Listed deadline · '+esc(new Date(c.deadline).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}))+'</small><small>'+(c.stale?'May be outdated · ':'')+'Last checked '+esc(c.checked)+'</small><small>'+esc(g?g.date+' · '+g.start+'–'+g.end:'No 45-minute gap before the closing day this week')+'</small>'+(g?action('stage:'+i,'Review rules for 45 min'):'')+'</article>'
+   }).join('')
+   return
+  }
+  issues=issueMatches(issues,prefs.interests)
   suggestions=issues.length?freeGaps(store,prefs):[]
-  list.innerHTML=issues.map((r,i)=>{
+  list.innerHTML=(issues.length?'<p class="data-receipt">CampusRelay’s board searched public issues using the approved filters. Your free time was checked here.</p>':'')+issues.map((r,i)=>{
    const g=suggestions[i]
-   return '<article><a target="_blank" rel="noopener noreferrer" href="'+esc(r.url)+'">'+esc(r.title)+' ↗</a><small>'+esc(g?g.date+' · '+g.start+'–'+g.end:'No free slot this week')+'</small>'+(g?action('stage:'+i,'Stage 45m Sprint'):'')+'</article>'
+   return '<article><a target="_blank" rel="noopener noreferrer" href="'+esc(r.url)+'">'+esc(r.title)+' ↗</a><small>'+esc(r.fit)+' · '+esc(g?g.date+' · '+g.start+'–'+g.end:'No free slot this week')+'</small>'+(g?action('stage:'+i,'Stage 45m Sprint'):'')+'</article>'
   }).join('')
-  if(!issues.length)list.textContent=$('board-output')?.textContent||''
+  if(!issues.length)list.textContent=boardMessage||$('board-output')?.textContent||''
  }
  // A local schedule is always available, including before a provider connects.
  let week=[],postpone='',declinedVersion=-1
@@ -539,6 +720,12 @@ export function mountSpace(ui){
    add(panel,'<div class="foot">Draft set aside.'+action('restore-week','Review plan')+'</div>')
    return
   }
+  const saved=week.filter(r=>r.state==='saved').length
+  if(saved)add(panel,'<p class="week-impact">'+week.filter(r=>r.state==='saved').reduce((sum,r)=>sum+minutes(r.end)-minutes(r.start),0)+' min reserved · '+saved+' session'+(saved===1?'':'s')+(moved.length?' unchanged · '+moved.length+' to move':'')+'</p>')
+  const gap=!pendingRows.length&&!blocked.length&&available
+  if(gap&&$('lookup-board')&&!$('lookup-board').hidden)add(panel,'<div class="week-gap"><div><strong>'+esc(when(gap.date,gap.start)+'–'+gap.end)+' is free</strong>'+
+   '<p>Use 45 min to explore. You approve the search first. Your calendar stays here.</p></div><div class="foot">'+
+   action('gap-contest','Find a hackathon','solid')+action('gap-board','Find a good first issue')+'</div></div>')
   let html='<div class="week-items">'
   for(const r of week){
    const old=r.previous
@@ -547,12 +734,13 @@ export function mountSpace(ui){
      (old?'<s>'+esc(when(old.date,old.start))+'</s>':'')+
      (r.start?'<b>'+esc(when(r.date,r.start)+'–'+r.end)+'</b>':'')+'</div>'+
      '<div><strong>'+esc(r.title)+(r.count>1?' · '+(r.index+1)+'/'+r.count:'')+'</strong><p>'+esc(r.step)+' '+(r.issue?'Flexible through ':'Due ')+esc(when(r.due,r.exact?r.cutoff:'').trim())+' · '+esc(r.reason)+'</p></div><div class="foot">'+
-     (r.issue?'<a class="jump" href="'+esc(r.issue)+'" target="_blank" rel="noopener noreferrer">Open issue ↗</a>':'')+
+     (r.issue?'<a class="jump" href="'+esc(r.issue)+'" target="_blank" rel="noopener noreferrer"> '+(devpostLink(r.issue)?'Open hackathon':'Open issue')+' ↗</a>':'')+
      (r.state==='saved'?action('later:'+r.blockId,'Can’t make it'):'')+
      (r.blockId?action('complete:'+r.blockId,'Mark complete'):r.state==='blocked'?action('review-task:'+r.taskId,'Review deadline'):'')+'</div></article>'
   }
   html+='</div>'
-  if(pendingRows.length){
+  if(blocked.length)html+='<p role="alert">Short by '+blocked.reduce((sum,r)=>sum+r.duration,0)+' minutes in your study window. Review your deadline or extend your hours before approving.</p>'
+  else if(pendingRows.length){
    const n=pendingRows.length
    const total=pendingRows.reduce((sum,r)=>sum+minutes(r.end)-minutes(r.start),0)
    html+='<footer><p>'+total+' min proposed · Private. Only proposed changes will be saved.</p><div class="foot">'+
@@ -565,8 +753,6 @@ export function mountSpace(ui){
    if(sample)html+='<footer class="lab-example"><p><strong>What if a lab takes this slot?</strong> Preview a synthetic lab at '+esc(when(sample.date,sample.start))+' before saving.</p>'+action('lab-example:'+sample.blockId,'Try a lab change')+'</footer>'
   }
   if(postpone)html+='<div class="foot keep-original">'+action('keep-week','Keep original time')+'</div>'
-  const gap=!pendingRows.length&&!blocked.length&&available
-  if(gap&&$('lookup-board'))html+='<footer><p>'+esc(when(gap.date,gap.start)+'–'+gap.end)+' is free. Try a first issue for 45 minutes?</p>'+action('gap-board','Find a good first issue','solid')+'</footer>'
   add(panel,html)
   if(moved.length)pulse(panel)
   log('Local planner',pendingRows.length+' proposed · '+Math.ceil(performance.now()-started)+' ms')
@@ -584,17 +770,21 @@ export function mountSpace(ui){
   postpone=''
   decide(false)
  })
- document.addEventListener('campussaved',()=>{draft='';items=[];generation++})
+ document.addEventListener('campussaved',()=>{
+  if(manualText!==draft)return
+  controller?.abort()
+  forgetDraft();draft='';items=[];generation++;manualText=null
+ })
  function approve(){
-  const before=snapshot()
+  const before=snapshot(),version=store.version,previousUndo=undo
   const accepted=approveWeek(store,prefs,week,new Date(),postpone)
   postpone=''
   if(!accepted){updateWeek(true);return toast('Times changed. Review the new plan.')}
   engine()?.trace.note('consent',{action:'adaptive_plan',decision:'approved'})
   remember(before)
-  const durable=persist()
-  engine()?.trace.note('action_receipt',{action:'adaptive_plan',effect:'write',status:'succeeded',confirmedByUser:true})
-  toast(durable?'Saved private study blocks':'Plan updated in this tab only')
+  const durable=savePlan(before,version,previousUndo)
+  engine()?.trace.note('action_receipt',{action:'adaptive_plan',effect:'write',status:durable?'succeeded':'failed',confirmedByUser:true})
+  toast(durable?'Saved private study blocks':'Nothing saved. Check browser storage.')
  }
  function paint(i,d){
   if(active&&location.hash!=='#workspace/'+views[i])history.pushState(null,'','#workspace/'+views[i])
@@ -610,6 +800,11 @@ export function mountSpace(ui){
    details.innerHTML='<summary>Schedule, inbox & tools</summary>'
    cover.before(details)
    if(!store.entries.length){
+    const heading=screen.querySelector('.masthead h1')
+    heading.textContent='Paste a notice'
+    heading.closest('header').classList.add('first-notice')
+    const drop=$('quick-text').closest('section')
+    drop.querySelector('.between b').textContent='Review before saving'
     const demo=document.createElement('div')
     demo.className='demo-start'
     demo.append(cover.querySelector('[data-do=loadDemo]'))
@@ -630,7 +825,7 @@ export function mountSpace(ui){
    }
   }
   if(i===3){
-   put('<section class="relay-scout"><small>PUBLIC BOARD / LOCAL SCHEDULE</small><h2>Find a project that fits.</h2><div class="foot">'+action('scout','✦ Scout Live GitHub Issues for My Free Gaps','solid')+action('prefs','Interests','line')+prefs.interests.map(s=>action('prefs',s,'puck')).join('')+'</div><div id="issue-list"></div></section>')
+   put('<section class="relay-scout"><small>PUBLIC BOARD / LOCAL SCHEDULE</small><h2>Find a project that fits.</h2><div class="foot">'+action('scout','Find GitHub issues','solid')+action('contest','Find a hackathon')+action('prefs','Interests','line')+prefs.interests.map(s=>action('prefs',s,'puck')).join('')+'</div><div id="issue-list" aria-live="polite"></div></section>')
    showIssues()
   }
   if(pending&&i!==2)screen.insertAdjacentHTML('afterbegin',card())
@@ -665,39 +860,48 @@ export function mountSpace(ui){
     break
    }
    case 'sample':$('quick-text').value=draft=samples[id][1];preview();break
-   case 'cancel-ai':stopAnalysis();break
-   case 'undo-plan':undoLast();break
-   case 'forget':{
+   case 'cancel-ai':controller?.abort();break
+   case 'undo-plan':await serializePlan(()=>{if(button.isConnected)undoLast()},button);break
+   case 'forget':case 'forget-hours':{
     const before=snapshot()
-    const next={...prefs.estimates}
-    delete next[id]
-    prefs.estimates=next
-    store.version++;remember(before);persist();break
-   }
-   case 'forget-hours':{
-    const before=snapshot()
-    Object.assign(prefs,{studyStart:'09:00',studyEnd:'20:00'})
+    if(type==='forget')delete prefs.estimates[id]
+    else Object.assign(prefs,{studyStart:'09:00',studyEnd:'20:00'})
     store.version++;remember(before);persist();break
    }
    case 'discard-notice':draft='';$('quick-text').value='';preview();break
    case 'accept-partial':
    case 'accept-notice':{
     const partial=type==='accept-partial'
-    stopAnalysis()
-    const before=snapshot()
-    if(!proposal||!acceptNotice(store,prefs,proposal,new Date(),partial)){drawProposal();toast('Plan changed. Review again.');break}
-    remember(before)
-    draft='';items=[];generation++;postpone='';declinedVersion=-1
-    engine()?.trace.note('consent',{action:partial?'partial_notice_plan':'notice_plan',decision:'approved'})
-    const ok=persist()
-    if(ui.current()!==0)navigate(0)
-    $('adaptive-week')?.scrollIntoView({block:'nearest'})
-    toast(!ok?'Saved only in this tab':partial?'Partial plan saved · Some work still needs time':'Saved privately · Undo in your plan')
+    if(!button.isConnected||button.disabled||!proposal?.copy||!draft||draft!==$('quick-text')?.value)return
+    const reviewed=proposal
+    await serializePlan(()=>{
+     if(!button.isConnected||reviewed!==proposal||draft!==$('quick-text')?.value)return
+     const before=snapshot(),version=store.version,previousUndo=undo
+     if(!acceptNotice(store,prefs,reviewed,new Date(),partial)){drawProposal();toast('Plan changed. Review again.');return}
+     remember(before)
+     const submitted=draft
+     proposal=null
+     draft='';items=[];generation++;postpone='';declinedVersion=-1
+     engine()?.trace.note('consent',{action:partial?'partial_notice_plan':'notice_plan',decision:'approved'})
+     const ok=savePlan(before,version,previousUndo,()=>{draft=submitted})
+     if(!ok){
+      drawProposal()
+      log('Nothing saved','Check browser storage or review changes from another tab')
+      return toast('Nothing saved. Your notice is still here.')
+     }
+     forgetDraft()
+     log('Approved','Local plan only · No external calendar write')
+     if(ui.current()!==0)navigate(0)
+     $('adaptive-week')?.scrollIntoView({block:'start'})
+     toast(partial?'Partial plan saved · Some work still needs time':'Saved privately · Undo in your plan')
+    },button)
     break
    }
+   case 'gap-contest':navigate(3);await contests();break
+   case 'contest':await contests();break
    case 'gap-board':navigate(3);await scout();break
    case 'prefs':document.querySelector('.rail [data-do=settings]').click();break
-   case 'approve-week':approve();break
+   case 'approve-week':await serializePlan(()=>{if(button.isConnected)approve()},button);break
    case 'plan-export':screen.querySelector('[data-do=export]')?.click();break
    case 'review-task':ui.edit(store.entries.find(e=>e.id===id),true);break
    case 'later':
@@ -713,7 +917,7 @@ export function mountSpace(ui){
     updateWeek(true);break
    case 'restore-week':declinedVersion=-1;updateWeek(true);break
    case 'scout':await scout();break
-   case 'stage':await sprint(issues[id].title,suggestions[id],issues[id].url);break
+   case 'stage':if(issues[id])await sprint((issues[id].until?'Review rules · ':'')+issues[id].title,suggestions[id],issues[id].url,issues[id].until);break
    case 'resolve':await resolveClash(id);break
    case 'yes':case 'no':decide(type==='yes');break
    case 'timer':{

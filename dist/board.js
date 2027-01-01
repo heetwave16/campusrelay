@@ -2,11 +2,27 @@ import {studyWindow,isIssueSprint} from './adaptive.js'
 import {extractNotice,CampusStore,iso,shift,personalBrief,validateEntry,cleanEntry,findStudySlots,discoverCourseCodes} from './core.js'
 const key='campusrelay-v3',legacyKey='campusrelay-v2'
 let saved,revision=0,stale=false,unsaved=false
+function readWorkspace(raw){
+ if(raw==null)return null
+ const data=JSON.parse(raw)
+ if(!Array.isArray(data?.entries)||!Array.isArray(data.plan)||
+   data.revision!==undefined&&(!Number.isSafeInteger(data.revision)||data.revision<0))
+   throw Error('Invalid workspace')
+ const ids=new Set(data.entries.map(e=>e?.id))
+ if(ids.size!==data.entries.length||data.entries.some(e=>!/^local-[a-z0-9-]{1,80}$/i.test(e?.id)||validateEntry(e))||
+    data.plan.some(id=>!ids.has(id)))throw Error('Damaged workspace')
+ return data
+}
 try{
- const current=localStorage.getItem(key)
- saved=JSON.parse(current||localStorage.getItem(legacyKey)||'null')
- if(current)revision=Number(saved?.revision)||0
-}catch{}
+ const raw=localStorage.getItem(key)
+ saved=raw==null?JSON.parse(localStorage.getItem(legacyKey)||'null'):readWorkspace(raw)
+ if(raw!=null)revision=saved.revision||0
+}catch(error){
+ if(error.name!=='SecurityError'&&typeof document!=='undefined'){
+  const el=document.querySelector('#storage')
+  if(el){el.hidden=false;el.textContent='Cannot read your saved plan. Check browser storage. Existing data has been left untouched.'}
+ }
+}
 export let day=iso(new Date())
 export function restore(data){
  const entries=[],seen=new Set()
@@ -67,7 +83,7 @@ export function setWorkspaceMode(mode='default',reason=''){
 }
 function writeWorkspace(data){
  stale=false
- const previous=JSON.parse(localStorage.getItem(key)||'null')
+ const previous=readWorkspace(localStorage.getItem(key))
  stale=(previous?.revision||0)!==revision
  if(stale)throw Error('Stale tab')
  localStorage.setItem(key,JSON.stringify({...data,revision:revision+1}))
@@ -100,17 +116,20 @@ export function resetWorkspace(expectedVersion=store.version){
  }
  return error?failure(error):{ok:true,durable:true,version:store.version}
 }
-export function persist(){
+export function persist(rollback){
  reconcileLinks(store.entries)
  let ok=true
- try{writeWorkspace({entries:store.entries,plan:store.plan,prefs})}catch{ok=false}
- unsaved=!ok
+ try{writeWorkspace({entries:store.entries,plan:store.plan,prefs})}catch{
+  ok=false
+  if(rollback)rollback()
+ }
+ if(ok||!rollback)unsaved=!ok
  if(typeof document!=='undefined'){
- document.dispatchEvent(new Event('campuschange'))
+ if(ok||!rollback)document.dispatchEvent(new Event('campuschange'))
  const el=document.querySelector('#storage')
  if(el){
    el.hidden=ok
-   el.textContent=ok?'':stale?'Another tab changed your workspace. Export edits before reloading.':'Changes are in this tab only. Export before closing or reloading.'
+   el.textContent=ok?'':stale?'Another tab changed your workspace. Export edits before reloading.':rollback?'Nothing saved. Check browser storage and free space before trying again.':'Changes are in this tab only. Export before closing or reloading.'
  }
  }
  return ok
@@ -127,7 +146,7 @@ if(typeof window!=='undefined'&&window.addEventListener){
   if(e.key!==key&&e.key!==null)return
   const el=document.querySelector('#storage')
   try{
-   const data=JSON.parse(localStorage.getItem(key)||'null')
+   const data=readWorkspace(localStorage.getItem(key))
    if(data?.revision===revision)return
    if(unsaved||data&&(!Number.isSafeInteger(data.revision)||!Array.isArray(data.entries)))throw Error()
    const next=restore(data)

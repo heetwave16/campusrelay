@@ -1,36 +1,40 @@
-# CampusRelay | A private timetable meets a public opportunity board
+# CampusRelay | A study week that adjusts when a class moves
 
-[Open the workspace](https://campusrelay-alpha.vercel.app/) · [Visit the independent board](https://heetwave16.github.io/campusrelay/) · [Source](https://github.com/heetwave16/campusrelay)
+**Draft for review.** Verify the [release checklist](GO_NO_GO.md) before publishing. The links below point to the existing public sites. Verify the startup and import fixes on the public build before filming.
 
-## Devpost description
+## The problem
 
-A design critique ends at 11:30. A lab checkoff starts at 11. A first-time contributor wants to work on a public issue this week, but their calendar also contains a private advising appointment. Which parts of that schedule does a public directory need to see? None.
+A three-hour project lands in the class chat. You find four gaps for it. Then the lab moves. As a first-year student, I wanted to fix that one collision without sharing my whole timetable with every website that offers something useful.
 
-CampusRelay turns dated notices into a week of private study sessions. When a lab takes the time reserved for a report, the browser proposes another gap before the deadline. The student sees the old time, the replacement and the reason. The rest of the week stays put. With permission, an independent site finds public issues. The browser matches those issues to free time and helps recover missed sprints.
+## What a student does
 
-During the challenge we extended the open browser runtime with student-specific actions, a separate public board, local scheduling and recovery, live tab updates and a reusable release verifier.
+Paste a notice and check the deadline and estimated work. CampusRelay drafts study sessions around saved commitments. If the date is unclear, you can correct it before saving. When a new class interrupts a session, you see the old time, the proposed replacement, why it moved and how many sessions stayed put. Approve the changes together or discard them. Undo is available for the last change in the current session.
 
-### Technological Implementation
+Have a spare 45 minutes? With permission, [Deadline Desk](https://deadline-desk-agent.pages.dev/) can return public hackathons. CampusRelay checks the listing age and your availability locally. A student can reserve a slot to check the organizer’s rules before the closing day. The student decides whether to enter.
 
 Two HTTPS origins publish separate JSON networks, browser runtimes and action bridges. A campus coordinator routes questions to four specialists. The board has its own guide and search agent. The no-key search uses the board’s read-only action directly. A model-driven handoff produces the same structured receipt. One approval covers one search, and only returned issue records become candidates for a sprint. Chat uses a visitor-selected provider. Agent writes require confirmation. Developer mode shows consent, action receipts and which context fields stayed behind.
 
-### Design
+## How the sites cooperate
 
 The first screen starts empty. One click adds seven labeled synthetic notices. The student can approve an entire week, try a lab change at an existing study time, inspect the proposed repair and export an iCalendar file. Declining a board request returns the student to the same workspace.
 
-### Potential Impact
+Deadline Desk is independently published. After consent, CampusRelay checks its manifest, verifies the read-only `find_calls` action and requests English-language hackathons. The peer sees only the two search filters and normal connection information. The workspace ignores paid, expired and unsupported links. It labels stale data and keeps the calendar local.
 
 In our synthetic schedule, a 45-minute lab displaced one of two study sessions. The planner moved that session before its deadline, preserved the second and retained both across reload. This demonstrates the workflow. Measuring missed deadlines or time saved requires a student pilot. A campus club could publish its own board while students keep their schedules local. Other teams can reuse our [Node preflight CLI](https://github.com/heetwave16/campusrelay/blob/main/tools/preflight.mjs) to catch broken tool references, broad caller policies and common credential patterns before publishing.
 
-### Quality of the Idea
+The default notice planner uses local rules. The optional model path asks for approval before sending a previewed academic notice. It requests source quotes, effort, priorities and study steps. Code checks the evidence, dates, available time and final approval. The notice tools cannot save records or contact the board. The model does not receive the stored calendar through this path. Separate agent chat can receive messages and explicitly shared records. The browser stores local data without encryption.
 
-The private appointment still matters. It takes time off the table even though its title never needs to leave the browser. Separating public discovery from private scheduling lets an independent site help without receiving the student's calendar.
+## What changed and what others can reuse
 
-## Mozilla Otari feedback
+During the challenge I expanded a one-block planner into a workload review, change matching, clash repair and undo flow. The [standalone preflight checker](https://github.com/heetwave16/campusrelay/blob/feature/notice-recovery/tools/preflight.mjs) lets other builders check action references, peer restrictions and common credential mistakes. The [synthetic notice suite](https://github.com/heetwave16/campusrelay/blob/feature/notice-recovery/tests/notices.mjs) includes ambiguous dates, junk and attempted instructions.
 
-During integration, a provider URL ending in `/v1` looked valid, but Otari’s hosted US gateway needed `/api/v1`, so we added automatic correction before model discovery. A copyable regional base URL alongside a tool-calling badge in the model picker would make setup easier to verify.
+## Evidence and limits
 
-## Recording options
+- **FIXTURE** — One three-hour notice produced four 45-minute sessions. A lab displaced one. The other three kept their times and the student could undo the change.
+- **FIXTURE** — The local browser flow and scripted model tests passed with synthetic notices. English phrasing and renamed assignments can still require manual correction.
+- **LIVE** — A local Chromium session contacted Deadline Desk directly. Two public listings passed local filtering. Both showed freshness warnings. Availability can change.
+- **LIVE** — Gemini passed 53 of 54 synthetic notice trials, including ten recovered by retry. In one trial the model timed out twice and the local planner produced a verified draft. These results measure notice handling only.
+- **NOT RUN** — Live model evaluation of the full agent network, independent club deployment and measured student outcomes. No adoption or time-saving figures are claimed.
 
 Use the [108-second submission cut](DEMO_SCRIPT.md) to show automatic recovery and cross-site discovery. The full 150-second walkthrough is for a longer product demo.
 

@@ -28,7 +28,7 @@ test('Gemini stays on the workspace server, routes chat and streams to the confi
  })
  const m=JSON.parse((await invoke(handler,'/agent-manifest.json')).text)
  assert.equal(m.llm_router.base_url,'http://127.0.0.1:8797/api/llm/v1')
- assert.deepEqual(m.allowed_peers,['http://127.0.0.1:8798'])
+ assert.deepEqual(m.allowed_peers,['http://127.0.0.1:8798','https://deadline-desk-agent.pages.dev'])
  assert.equal((await invoke(handler,'/.env')).status,403)
  assert.equal((await invoke(handler,path,'POST',8797,{model:'other'})).status,400)
  const peer=createHandler(8798,env)

@@ -51,6 +51,9 @@ function ask(origin,text,tags){
 function boardResult(receipt,{language,label}){
  const data=receipt?.result
  const failure={ok:false,records:[],error:'Board search unavailable or unverified. Check permissions and the GitHub rate limit.'}
+ if(data?.ok===false&&typeof data.error==='string'&&data.error.startsWith('GitHub limited')){
+  return {...failure,error:'Public search rate limit reached. Wait a minute and try again. Your plan is unchanged.'}
+ }
  if(receipt?.status!=='succeeded'||data?.ok!==true||data.language!==language||data.label!==label||
     !Array.isArray(data.records)||data.records.length>12)return failure
  const records=[],seen=new Set()
@@ -216,6 +219,24 @@ export function monitor(engine,ref){
 }
 
 // Run the peer's read-only tool directly. No inference or agent execution is claimed.
+// Only pass validated fields to the planner, never the peer's entire object.
+export function validatedBoardRecords(result,language,label){
+ const validDate=value=>typeof value==='string'&&value.length<=32&&Number.isFinite(Date.parse(value))
+ if(result?.ok!==true||!validTopic(language+' | '+label)||result.language!==language||result.label!==label||
+    !validDate(result.checkedAt)||typeof result.partial!=='boolean'||!Array.isArray(result.records)||result.records.length>12)
+  throw Error('Invalid board reply')
+ const seen=new Set()
+ return result.records.map(record=>{
+  const {title,repository,number,url,updatedAt}=record||{}
+  if(typeof title!=='string'||!scrub(title).trim()||title.length>240||typeof repository!=='string'||
+     !/^[\w.-]{1,100}\/[\w.-]{1,100}$/.test(repository)||repository.split('/').some(x=>x==='.'||x==='..')||
+     !Number.isSafeInteger(number)||number<1||url!=='https://github.com/'+repository+'/issues/'+number||
+     record.label!==label||!validDate(updatedAt)||seen.has(url))throw Error('Invalid board record')
+  seen.add(url)
+  return {title:scrub(title).trim(),repository,number,url,updatedAt,label}
+ })
+}
+
 export function mountBoard(engine,ref){
  if(!ref)return
  const peer=new URL(ref)

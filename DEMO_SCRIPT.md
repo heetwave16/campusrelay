@@ -1,8 +1,15 @@
-# CampusRelay demo | When a class moves
+# CampusRelay demo rehearsal · 105 seconds
 
-**Full walkthrough** runs 2 minutes 30 seconds. **Devpost cut** runs 1 minute 48 seconds. Record your browser and explain the product in your own voice. Publish the short cut on public YouTube. Keep keys, account screens and personal details out of frame. Use no background music or third-party artwork.
+Record in English in your own voice. Use a fresh browser profile, hide browser chrome and notifications, and keep the recording silent apart from your narration. Use the released build after the public checks pass. The current dry run uses local planning and no model credential.
 
-## Rehearse once
+| Time | Browser action | Heet’s narration |
+| --- | --- | --- |
+| 0–12 s | Show the empty daily brief. Paste “Physics project due in 4 days at 4 pm, 3 hours”. | “I’m Heet. I’ve got a physics project, a lab that keeps moving, and one question. Can another website help fill my week without seeing my calendar?” |
+| 12–30 s | Show Local planner, the editable 180 minutes and four sessions. Approve. | “I pasted one notice. CampusRelay found the deadline and split three hours into four study sessions. I can change the estimate. This first pass runs in my browser. Nothing gets saved until I approve.” |
+| 30–53 s | Paste a synthetic lab overlapping exactly the first block. Show the changed time and three unchanged sessions. Approve. | “Now my lab takes the first slot. Watch this row. It tells me why the old time stopped working and where the session can go. Three other sessions stay put. One click saves the lab and the repair together.” |
+| 53–65 s | Choose Undo last save. Show the restored time. | “If that message was wrong, I can undo the whole change. My original study time is back.” |
+| 65–86 s | Choose Find a hackathon. Show the consent prompt and accept once. Frame only the filters and local availability. | “I have a gap. A different publisher runs this hackathon board. CampusRelay asks me first. It sends the category and language. My lab and my free time stay on my device.” |
+| 86–105 s | Show the last check date and the proposed 45-minute slot. Review, approve and undo. Hide external titles and logos. | “The listing has a last-checked date. I still need to check the rules, so I’ll save forty-five minutes before the deadline. That saves a private study block. It doesn’t sign me up. And I can undo it.” |
 
 Start the verified candidate in a fresh browser profile and open Daily brief. Use the public URL only after verifying its release. Keep Local Mode on and use synthetic examples. Check the board connection before recording. Live results vary. The demo automatically prepares the lab notice using the first saved block.
 

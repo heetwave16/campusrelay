@@ -1,48 +1,24 @@
-# CampusRelay product audit
+# CampusRelay feature audit · 30 December 2026
 
-## Decision on December 28, 2026
+The strongest demo is one three-hour project interrupted by a lab. The student can see the one session that moves, the three that stay, the private information boundary and a reversible decision. The central risk is whether the model adds useful judgment. See [current evidence](RELEASE_REPORT.md).
 
-The public site at the start of this review (ac88dc4) was technically demonstrable. The full entry still needs the entrant’s public video and Devpost form. A passing checker cannot predict placement. The biggest gap was the work left to the student after their schedule changed.
-
-I ran the published workspace, opened two tabs, loaded the labeled scenario and accepted a block. One tab had the block. The other showed a reload warning. The old suggestion selected the first gap today or tomorrow. It had no link back to a deadline and no missed-session recovery. The prior test suite passed 71 tests despite those gaps.
-
-The language breakdown overstates the amount of UI. Of 4,183,677 tracked JavaScript bytes at that revision, 3,147,942 were two copies of the generated browser runner. The smaller application modules hold scheduling, parsing, privacy boundaries, storage and connector logic. Serving both origins independently requires a runtime on each.
-
-## Feature evidence
-
-“Working” means exercised in the stated environment. “Partial” identifies a missing capability or an unverified dependency. “Synthetic” identifies a fixture. An API adapter passing a fixture does not prove the account can connect.
-
-| Feature | At audit | Current evidence and limits |
+| Feature | Verdict | Evidence and limits |
 | --- | --- | --- |
-| Landing, deep links, mobile navigation | Partial | Workspace refresh isolated the landing page. Fixed the summary links that could return to the tour. Phone viewport tested in Chromium. |
-| Empty profile and demo | Working / synthetic | No user records on first load. Seven labeled records use relative dates. Demo events and student details are invented. |
-| Quick capture and Inbox | Working locally | Paste, ICS, EML and JSON parsing, review, private save and search. Extraction is heuristic. Verify dates, time zones and recurring events. |
-| Courses, interests, resources | Working locally | Tag grouping, selectable courses, preference edits, stored links and local ranking. No institutional catalog lookup. |
-| Clash detection, suggested block, ICS | Working locally | Exact 30-minute overlap in demo. Changes affect the local copy. Downloading an ICS file does not update a calendar account. |
-| Weekly planning and recovery | Missing | New local planner drafts a seven-day schedule, reacts to moved deadlines, clashes and elapsed unfinished blocks. An approval saves changes. No action while the browser is closed. |
-| Focus modes and timers | Working locally | Focus mode, undo, countdown, pause and completion run in the tab. Timer progress is transient. Accepted blocks persist. |
-| Saved state | Partial | New same-origin storage events refresh other tabs. Stale or unsaved changes are guarded. No cloud account, encryption at rest or multi-device sync. |
-| Coordinator, four specialists and 15 actions | Partial | Registration, schemas, execution, consent and rejection tested. The timetable action now derives a shared-only week. Real model planning quality still needs an authenticated test. |
-| Model settings and deep triage | Partial | Browser fixtures exercise discovery, Gemini ID correction, switching, Stop, access denial and Otari 402 recovery. No successful authenticated inference during this audit. |
-| Opportunity Board | Working live | Two distinct sites, read consent, manifest and network resolution, live unassigned GitHub issues, local matching, saved link and receipt. Results and rate limits vary. Browser CI uses fixture issues for repeatability. |
-| Gmail, Calendar, Classroom, Drive, Slack, Outlook, Outlook Calendar | Partial | File import and connector tests use sample records or simulated APIs. Live pulls depend on account scopes, tokens and provider CORS. Loopback OAuth is optional. No continuous account sync. |
-| Custom MCP | Partial | Client and consent UI exist. No independent authenticated MCP deployment was verified. |
-| Privacy and developer tools | Working within scope | The board receives public search filters. Agent writes need approval. SHA-256 chaining detects alterations in the session log. It does not prove identity or provide an external audit service. |
-| Static deployment and reusable verifier | Working | Static dist and docs builds, closed peer lists, public metadata, two browser origins and a standalone Node preflight. Pattern scanning cannot certify the absence of every possible secret. |
-
-## Challenge fit
-
-[Overview](https://cognizant-agenticweb.devpost.com/) · [Rules](https://cognizant-agenticweb.devpost.com/rules) · [Resources](https://cognizant-agenticweb.devpost.com/resources)
-
-The published competition has a common open-agentic-website requirement. Website, discovery/trust tooling and reusable components are idea directions. There is no separate student or provider prize track listed. The main cash prizes are $5,000, $3,000 and $2,000, with $1,500, $750 and $500 of Otari credits respectively. The employee-only award includes $250 of Otari credit. Sponsors also list merchandise and promotion.
-
-Stage 1 is a conformance gate. Stage 2 weights these four criteria equally.
-
-| Criterion | What to demonstrate | Remaining weakness |
-| --- | --- | --- |
-| Technological Implementation | Open a second tab. Add a conflicting lab. Show the automatic repair, the peer consent decision and the action receipt. | Scripted model responses cannot establish inference quality. |
-| Design | Start empty. Paste one deadline. Approve the proposed schedule and inspect the revised time. | There are still many secondary tools. Keep the recording on the primary flow. |
-| Potential Impact | Students keep private meetings off public boards. Share the verifier and its tests. | No measured student adoption or time savings yet. Do not claim either. |
-| Quality of the Idea | The independent site finds a contribution. The private timetable determines when it fits and repairs it later. | A generic list of tasks would hide the distinctive cross-site interaction. |
-
-Submit before January 11, 2027 at 16:00 UTC (21:30 IST). Confirm eligibility, rights to materials and registration. Keep the public site free to test through judging. Disclose any substantial changes made during the event if the project existed earlier. Supply the public URL, English description, screenshot and a public YouTube browser demo narrated by the entrant. Use the short cut in the recording guide. For Otari usage, provide the matching account email privately on Devpost and verified feedback. Neither a key nor an email belongs in this repository.
+| First action, paste, review | Working | FIXTURE · Empty browser profile, desktop and phone widths. A draft precedes storage. |
+| Messy input and uncertainty | Partial | FIXTURE · Initially picked Friday from two possible dates and silently defaulted an invalid clock. Both cases now require answers. English parsing remains heuristic. |
+| Existing tasks | Partial | FIXTURE · Explicit changes with one matching normalized title update in place. Same-title date changes without a clear instruction require a choice. Renamed tasks can escape matching. |
+| Effort and memory | Working | FIXTURE · Explicit duration, editable heuristic and opt-in category estimate. Sessions round up to 45 minutes. |
+| Gemini judgment | Partial | FIXTURE · Consent, two tool calls, evidence checks and failure handling run. LIVE · 53/54 Gemini notice trials passed, one verified fallback. Qualitative judgment and total cost remain unverified. |
+| Private planning and repair | Working | FIXTURE · A private clash or urgent worksheet moved one of four sessions in regression tests. The planner tries a wider rearrangement when a narrow one fails. It cannot guarantee a globally minimal solution. |
+| Approval and undo | Working | FIXTURE · One approval per proposed change set. Decline does nothing. The last undo expires after a new edit or reload. A separate board search requires separate consent. |
+| Data boundary | Partial | FIXTURE · Saved calendar details absent in inspected model and peer requests. A mixed appointment paste previously passed through. The notice UI now blocks detected mixed content and previews outbound text. Review personal details in free text. The filter cannot recognize every private phrase. |
+| Two-origin public lookup | Working | LIVE · The team's board retrieved public issues with a Node transport adapter in the local browser test. No independent club is involved. |
+| Independent search | Working | LIVE · Deadline Desk returned two matching public listings in Chromium after consent. Both carried freshness warnings. FIXTURE · Local calendar, save and undo. |
+| Club publication | Partial | NOT RUN · No starter kit or independent college club deployment. Keep out of the demo. |
+| Demo data | Fake | FIXTURE · The optional scenario contains seven invented records. Scripted model replies and sample issues are test data. |
+| Inbox, imports and export | Working | FIXTURE · Review and local save, calendar downloads, re-import checks. Calendar export does not synchronize a remote account. |
+| Account and MCP integrations | Partial | LIVE · Anonymous GitHub review returned 58 records. FIXTURE · All eight export formats imported privately and skipped repeat imports at both widths. NOT RUN · Authenticated account pulls and independent MCP deployment. |
+| Agent network and receipts | Partial | FIXTURE · Scripted checker and registered tools work. NOT RUN · Authenticated general chat. Session receipts are local, without independent attestation. |
+| Focus, timer and study controls | Partial | FIXTURE · Focus switching, undo, completion and export exercised. NOT RUN · Long timer reliability with suspended tabs. |
+| Persistence and availability | Partial | FIXTURE · Two-tab refresh and blocked-storage warnings work. Data is browser-local and unencrypted. No cold-start offline or background execution claim. |
+| Public release | Partial | LIVE · Public planning, a deadline move and GitHub search worked. The current main branch includes independent search. NOT RUN · Public promotion of the new startup and source fixes. |

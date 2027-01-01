@@ -549,3 +549,5 @@ body{background:var(--ink)}
 .sourceDrawer h3{border-top:var(--rule);padding-top:16px}
 #modal:has(.sourceDrawer){margin:0 0 0 auto;max-height:100dvh;height:100dvh;width:min(500px,100%);border-radius:0;overflow:auto}
 #pulse .compactTimeline{max-height:clamp(64px,14vh,150px)}
+
+.source .jump + .jump { margin-inline-start: 18px; }

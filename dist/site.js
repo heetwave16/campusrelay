@@ -24,7 +24,7 @@ try {
   mountBoard(engine,peer);
   document.addEventListener('campuschange', syncSly);
   status.textContent = engine.publisherFundedLLM && engine.top.manifest.llm_router.workspace_model
-    ? 'Gemini is configured on this computer. Chat sends your message and shared context to Google.'
+    ? engine.top.manifest.llm_router.workspace_model.startsWith('openai/')?'Groq is configured on this computer. Chat sends your message and shared context to Groq.':'Gemini is configured on this computer. Chat sends your message and shared context to Google.'
     : engine.byokKey ? 'Agent network loaded. Your saved provider is selected.'
     : 'Agent network loaded. Find first issues without a key or open AI model settings for chat.';
   if (!peer) status.append(' Board link unavailable. Reload to retry.');
@@ -32,4 +32,4 @@ try {
   status.textContent = 'The agent runtime could not start. Your dashboard is still available.';
   throw error;
 }
-if(window.__nsweb)document.dispatchEvent(new Event('relay-ready'))
+document.dispatchEvent(new Event('relay-ready'))
