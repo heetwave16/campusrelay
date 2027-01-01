@@ -8,7 +8,7 @@ for(const name of ['GOOGLE','MICROSOFT','SLACK','GITHUB']){
  env[name+'_CLIENT_SECRET']='secret'
 }
 let reads=0
-const call=(path,cookie='',method='GET')=>handle(new Request(origin+'/api/source?route='+path,{method,headers:{cookie,origin,'x-campusrelay-channel':'C123456','sec-fetch-site':'same-origin','x-campusrelay':'review'}}),env,async(url,options)=>{
+const call=(path,cookie='',method='GET',grant='')=>handle(new Request(origin+'/api/source?route='+path,{method,headers:{cookie,origin,'x-campusrelay-grant':grant,'x-campusrelay-channel':'C123456','sec-fetch-site':'same-origin','x-campusrelay':'review'}}),env,async(url,options)=>{
  if(url instanceof URL){
   reads++
   assert.equal(options.headers.Authorization,'Bearer private-fixture')
@@ -36,12 +36,18 @@ test('hosted grants survive cold starts and stay scoped to the browser and sourc
   assert.deepEqual(await status(cookie(result)),[id])
   assert.deepEqual(await status(cookie(result)+'xx'),[])
   assert.deepEqual(await status(),[])
+  const grant=(await (await call('sync/status',cookie(result))).json()).providers.find(p=>p.id===id).grant
   const count=reads
-  const preview=await call('sync/'+id,cookie(result))
+  for(const [path,method] of [['sync/'+id,'GET'],['sync/disconnect/'+id,'POST']]){
+   const stale=await call(path,cookie(result),method,'previous-grant')
+   assert.equal(stale.status,409)
+   assert.equal(stale.headers.has('set-cookie'),false)
+  }
+  const preview=await call('sync/'+id,cookie(result),'GET',grant)
   assert.equal(preview.status,200,id)
   assert.deepEqual((await preview.json()).out,[])
   assert.equal(reads,count+1)
-  const removed=await call('sync/disconnect/'+id,cookie(result),'POST')
+  const removed=await call('sync/disconnect/'+id,cookie(result),'POST',grant)
   assert.match(removed.headers.get('set-cookie'),/Max-Age=0/)
  }
 })
@@ -58,4 +64,21 @@ test('hosted connector fails closed without origin, key or browser intent',async
  assert.equal(canceled.headers.get('location'),'/?authError=Calendar')
  assert.deepEqual(await status(cookie(canceled)),[])
  assert.equal((await call('&state='+state+'&code=one',cookie(canceled))).status,400)
+})
+
+test('an old provider denial invalidates only its own grant after another tab reconnects',async()=>{
+ async function connect(){
+  const start=await call('auth/Calendar')
+  const state=new URL(start.headers.get('location')).searchParams.get('state')
+  return cookie(await call('&state='+state+'&code=one',cookie(start)))
+ }
+ const first=await connect()
+ const grant=(await (await call('sync/status',first)).json()).providers.find(p=>p.id==='Calendar').grant
+ const second=await connect()
+ const denied=await handle(new Request(origin+'/api/source?route=sync/Calendar',{headers:{
+  cookie:first,'sec-fetch-site':'same-origin','x-campusrelay':'review','x-campusrelay-grant':grant
+ }}),env,async()=>new Response(null,{status:401}))
+ assert.equal(denied.status,401)
+ assert.deepEqual(await status(first+'; '+cookie(denied)),[])
+ assert.deepEqual(await status(second+'; '+cookie(denied)),['Calendar'])
 })

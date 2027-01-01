@@ -1,6 +1,6 @@
 import {chromium} from 'playwright'
 import assert from 'node:assert/strict'
-import {handle} from '../api/source.js'
+import {createSourceHandler} from '../api/source.js'
 import {createServer} from 'node:https'
 import {execFileSync} from 'node:child_process'
 import {mkdtempSync,readFileSync,rmSync} from 'node:fs'
@@ -21,19 +21,17 @@ const server=createServer(tls,async(req,res)=>{
   return res.end('<a href="/api/source?state='+encodeURIComponent(state)+'&code=fixture">Allow fixture</a>')
  }
  if(url.pathname==='/api/source'){
-  const response=await handle(new Request(url,{headers:req.headers,method:req.method}),env,async target=>{
-   if(String(target)==='https://oauth2.googleapis.com/token')return Response.json({access_token:'fixture'})
-   reads++
-   return Response.json({items:[{id:'study',summary:'Study session',start:{dateTime:'2031-04-24T10:00:00Z'},end:{dateTime:'2031-04-24T11:00:00Z'}}]})
-  })
-  const headers=Object.fromEntries(response.headers)
-  if(headers.location?.startsWith('https://accounts.google.com/')){
-   const params=new URL(headers.location).searchParams
-   assert.equal(params.get('redirect_uri'),origin+'/api/source')
-   headers.location='/fixture?state='+params.get('state')
+  const write=res.writeHead.bind(res)
+  res.writeHead=(status,headers)=>{
+   assert.equal(res.getHeader('Cache-Control'),'private, no-store')
+   if(headers?.location?.startsWith('https://accounts.google.com/')){
+    const params=new URL(headers.location).searchParams
+    assert.equal(params.get('redirect_uri'),origin+'/api/source')
+    headers.location='/fixture?state='+params.get('state')
+   }
+   return write(status,headers)
   }
-  res.writeHead(response.status,headers)
-  return res.end(await response.text())
+  return source(req,res)
  }
  const path=resolve('dist',url.pathname.slice(1)||'index.html')
  if(!path.startsWith(resolve('dist')+'/'))return res.writeHead(404).end()
@@ -44,6 +42,11 @@ server.listen(0,'127.0.0.1')
 await once(server,'listening')
 const origin='https://127.0.0.1:'+server.address().port
 const env={SOURCE_ORIGIN:origin,SOURCE_COOKIE_KEY:'cd'.repeat(32),GOOGLE_CLIENT_ID:'fixture',GOOGLE_CLIENT_SECRET:'fixture'}
+const source=createSourceHandler(env,async target=>{
+ if(String(target)==='https://oauth2.googleapis.com/token')return Response.json({access_token:'fixture'})
+ reads++
+ return Response.json({items:[{id:'study',summary:'Study session',start:{dateTime:'2031-04-24T10:00:00Z'},end:{dateTime:'2031-04-24T11:00:00Z'}}]})
+})
 const browser=await chromium.launch({executablePath:process.env.CHROME})
 try{
  const page=await browser.newPage({ignoreHTTPSErrors:true,viewport:{width:390,height:844}})

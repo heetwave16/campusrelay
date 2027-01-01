@@ -741,6 +741,7 @@ document.addEventListener('click',async event=>{
  if(disconnect)modal.close()
  const status=$('syncStatus')
  const headers={'X-CampusRelay':'review','X-CampusRelay-Timezone':Intl.DateTimeFormat().resolvedOptions().timeZone}
+ if(grant)headers['X-CampusRelay-Grant']=grant
  if(!disconnect&&id==='Slack'){
  const channel=$('slackChannel')?.value?.trim()
  if(channel&&!/^[A-Z0-9]{5,32}$/i.test(channel))return toast('Enter a Slack channel ID, without a channel name or URL.')
@@ -754,7 +755,7 @@ document.addEventListener('click',async event=>{
  const result=await res.json()
  if(!res.ok){
   const message=result.error||'Check access and try again.'
-  if(res.status===401&&page===6&&status===$('syncStatus')){
+  if((res.status===401||res.status===409)&&page===6&&status===$('syncStatus')){
    await checkSources()
    const details=$('providerGrid')?.querySelector('a[href="/auth/'+id+'"]')?.closest('details')
    if(details)details.open=true
