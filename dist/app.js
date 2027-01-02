@@ -258,7 +258,7 @@ function emptyState(i,title,info,action=''){
 }
 const providers=[
  ['Gmail','Search recent campus mail','GOOGLE_ACCESS_TOKEN','gmail.readonly'],
- ['Calendar','Google Calendar events','GOOGLE_ACCESS_TOKEN','calendar.events.readonly'],
+ ['Calendar','Primary calendar events in the next 14 days','GOOGLE_ACCESS_TOKEN','calendar.events.readonly'],
  ['Classroom','Courses and coursework','GOOGLE_ACCESS_TOKEN','classroom.courses.readonly and classroom.coursework.me.readonly'],
  ['Drive','Recent file metadata','GOOGLE_ACCESS_TOKEN','drive.metadata.readonly'],
  ['Slack','Recent channel messages','SLACK_TOKEN and SLACK_CHANNEL','History permission for the selected channel'],

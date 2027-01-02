@@ -203,3 +203,10 @@ test('signed-in and public GitHub imports agree on issue identity and milestone 
  assert.equal(providerIdentity('GitHub:Pull request:10'),assigned.out[0].providerId)
  assert.notEqual(providerIdentity('GitHub:Milestone:10'),assigned.out[0].providerId)
 })
+
+test('Slack identifies common authorization failures without echoing provider details',async()=>{
+  await assert.rejects(run('Slack',()=>({ok:false,error:'missing_scope',needed:'ignored'})),/channels:history/)
+  await assert.rejects(run('Slack',()=>({ok:false,error:'not_in_channel'})),/connected user belongs/)
+  await assert.rejects(run('Slack',()=>({ok:false,error:'token_revoked'})),{status:401})
+  await assert.rejects(run('Slack',()=>({ok:false,error:'private upstream detail'})),/^Error: Provider declined the request/)
+})

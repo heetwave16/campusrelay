@@ -163,7 +163,17 @@ export async function sync(kind,env,request=fetch,now=new Date()){
       if(!res.ok)throw new ProviderError('Provider returned HTTP '+Number(res.status)+'. Check read permissions and credential expiry.',res.status)
       const body=await providerJson(res)
       if(!body||typeof body!=='object')throw badResponse()
-      if(body.ok===false)throw new ProviderError('Provider declined the request. Check channel access and read permissions.')
+      if(body.ok===false){
+        if(url.hostname==='slack.com'){
+          if(['channel_not_found','not_in_channel'].includes(body.error))
+            throw new ProviderError('Provider could not read this Slack channel. Verify the channel ID and that the connected user belongs to it.')
+          if(body.error==='missing_scope')
+            throw new ProviderError('Provider requires the Slack channels:history user scope. Add it, then reconnect Slack.')
+          if(['invalid_auth','token_revoked','token_expired','not_authed'].includes(body.error))
+            throw new ProviderError('Provider authorization expired or was revoked. Reconnect Slack.',401)
+        }
+        throw new ProviderError('Provider declined the request. Check channel access and read permissions.')
+      }
       if(/rel="next"/.test(res.headers?.get('link')||''))truncated=true
       return body
     }catch(error){
