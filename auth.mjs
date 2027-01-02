@@ -16,7 +16,7 @@ export const providers={
  Slack:['Slack','SLACK','channels:history'],
  Outlook:['Outlook Mail','MICROSOFT','https://graph.microsoft.com/Mail.Read'],
  OutlookCalendar:['Outlook Calendar','MICROSOFT','https://graph.microsoft.com/Calendars.Read'],
- GitHub:['GitHub','GITHUB','']
+ GitHub:['GitHub','GITHUB','repo']
 }
 const random=()=>randomBytes(32).toString('base64url')
 const json=(value,status=200)=>Response.json(value,{status})

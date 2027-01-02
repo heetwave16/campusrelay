@@ -12,6 +12,7 @@ const call=(path,cookie='',method='GET',grant='')=>handle(new Request(origin+'/a
  if(url instanceof URL){
   reads++
   assert.equal(options.headers.Authorization,'Bearer private-fixture')
+  if(url.hostname==='api.github.com')assert.equal(options.headers['User-Agent'],'CampusRelay')
   return Response.json(url.hostname==='api.github.com'?[]:{ok:true,items:[],value:[],files:[],messages:[],courses:[]})
  }
  assert.equal(options.body.get('code'),'one')
@@ -27,6 +28,7 @@ test('hosted grants survive cold starts and stay scoped to the browser and sourc
   const start=await call('auth/'+id)
   const params=new URL(start.headers.get('location')).searchParams
   assert.equal(params.get('redirect_uri'),origin+'/api/source')
+  if(id==='GitHub')assert.equal(params.get('scope'),'repo')
   const path='&state='+params.get('state')+'&code=one'
   assert.equal((await call(path)).status,400)
   const result=await call(path,cookie(start))

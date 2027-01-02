@@ -76,7 +76,11 @@ test('Outlook Calendar handles UTC wall times, cancelled events and unsupported 
   assert.equal(out[0].start,clock(start.getHours()*60+start.getMinutes()))
 })
 test('GitHub accepts assigned pull requests and reports a bounded result',async()=>{
-  const result=await sync('GitHub',env,async()=>response([{id:10,title:'Review',html_url:'https://github.com/org/repo/pull/2',pull_request:{}}],{link:'<https://api.github.com/issues?page=2>; rel="next"'}),now)
+  const result=await sync('GitHub',env,async(url,opts)=>{
+    assert.equal(url.origin+url.pathname,'https://api.github.com/issues')
+    assert.equal(opts.headers['User-Agent'],'CampusRelay')
+    return response([{id:10,title:'Review',html_url:'https://github.com/org/repo/pull/2',pull_request:{}}],{link:'<https://api.github.com/issues?page=2>; rel="next"'})
+  },now)
   assert.equal(result.truncated,true)
   assert.deepEqual(result.out[0].tags,['Pull request'])
   assert.equal(result.out[0].providerId,'GitHub:10')

@@ -88,7 +88,7 @@ Each Connect button opens the provider's consent page. Fetch previews records. S
 
 1. In [Google Auth Platform](https://console.cloud.google.com/auth/overview), configure an External app in Testing and add the tester under Audience. Enable Calendar, Gmail, Drive and Classroom in the API library. Add the Google scopes in the table below under Data Access. Create a Web application client. Register the four local Google callbacks below and `https://campusrelay-alpha.vercel.app/api/source`. Use GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET. Google may require verification and a security assessment before public release.
 2. For Outlook, register a Web app in [Microsoft Entra](https://entra.microsoft.com/). Select organizational and personal accounts. Add the same HTTPS callback and both local Outlook callbacks. Add delegated Mail.Read and Calendars.Read. Use MICROSOFT_CLIENT_ID and MICROSOFT_CLIENT_SECRET (the secret value).
-3. For [GitHub](https://github.com/settings/applications/new), create separate OAuth apps for local and production. Each uses its own callback. Set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET. Only public access is requested.
+3. For [GitHub](https://github.com/settings/applications/new), create separate OAuth apps for local and production. Each uses its own callback. Set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET. The OAuth login requests the `repo` scope to read assigned issues (classic GitHub OAuth has no read-only private-repo scope).
 4. For [Slack](https://api.slack.com/apps), create a standard confidential app. Under OAuth & Permissions register the HTTPS callback and add channels:history as a user scope. Set SLACK_CLIENT_ID and SLACK_CLIENT_SECRET. Slack requires HTTPS. Test using an HTTPS environment. Enter a public channel ID before Fetch.
 5. Store local pairs only in ignored .env.local. For production use Vercel project Settings → Environment Variables. Add the matching pairs as sensitive server variables. Set SOURCE_ORIGIN to `https://campusrelay-alpha.vercel.app` without a trailing slash. For SOURCE_COOKIE_KEY use a fresh 64-character hexadecimal secret generated locally with `openssl rand -hex 32`. Never send the result in chat. Configure SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY for backups. Redeploy only after testing. Rotating SOURCE_COOKIE_KEY invalidates source sessions.
 6. Test one account per source. Deny consent first, retry, fetch, review, disconnect and refresh. Never put student content in test evidence.
@@ -108,7 +108,7 @@ Use a private machine. In campusrelay, create .env from .env.example only if mis
 | Drive | Same Google choices | drive.metadata.readonly |
 | Outlook | MICROSOFT_ACCESS_TOKEN or Microsoft OAuth | Mail.Read |
 | Outlook Calendar | Same Microsoft choices | Calendars.Read |
-| GitHub | GITHUB_TOKEN or GitHub OAuth | Assigned issues with public access by default. Use a fine-grained read token for authorized repositories. |
+| GitHub | GITHUB_TOKEN or GitHub OAuth | Assigned issues via OAuth `repo` scope (classic OAuth grants repo read/write). Use a fine-grained read token for strictly read-only access. |
 
 For OAuth, enable the relevant APIs, register a web application with the provider and set the matching CLIENT_ID and CLIENT_SECRET pair in .env. Register each needed callback exactly. GitHub uses its own callback. Microsoft may require the loopback IP redirect in the app manifest.
 
